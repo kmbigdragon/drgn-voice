@@ -1,0 +1,22 @@
+{
+  "name": "@drgn/core",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Client code shared by the web, desktop and mobile apps: protocol, server API, WebRTC link, session state.",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "proto": "protoc --es_out=src/proto --es_opt=target=ts --proto_path=../../../../../BE/Private/drgn-voice-api/proto voice.proto"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "^2.17.0",
+    "typescript": "~7.0.2"
+  }
+}

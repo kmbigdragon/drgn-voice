@@ -1,0 +1,39 @@
+appId: app.drgn.voice
+productName: drgn voice
+executableName: drgn-voice
+copyright: drgn voice
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# uiohook-napi uses N-API prebuilds, so nothing is compiled for Electron.
+npmRebuild: false
+asarUnpack:
+  - '**/*.node'
+win:
+  target: nsis
+  icon: build/icon-1024.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: drgn-voice-setup-${version}.${ext}
+mac:
+  target: dmg
+  icon: build/icon-1024.png
+  category: public.app-category.social-networking
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: drgn voice dùng micro để bạn nói chuyện trong phòng.
+    NSCameraUsageDescription: drgn voice dùng camera khi bạn bật camera trong phòng.
+dmg:
+  artifactName: drgn-voice-${version}-${arch}.${ext}
+linux:
+  target: AppImage
+  icon: build/icon-1024.png
+  category: Network
+  artifactName: drgn-voice-${version}-${arch}.${ext}

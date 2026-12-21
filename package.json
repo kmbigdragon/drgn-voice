@@ -1,0 +1,20 @@
+{
+  "name": "drgn-voice",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @drgn/web dev",
+    "build": "pnpm --filter @drgn/web build",
+    "dev:desktop": "pnpm --filter @drgn/desktop dev",
+    "build:desktop": "pnpm --filter @drgn/desktop dist",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint apps packages",
+    "proto": "pnpm --filter @drgn/core proto",
+    "dsp": "node native/voice-dsp/build.mjs"
+  },
+  "devDependencies": {
+    "oxlint": "^1.97.0",
+    "typescript": "~7.0.2"
+  }
+}

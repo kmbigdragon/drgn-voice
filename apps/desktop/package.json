@@ -1,0 +1,27 @@
+{
+  "name": "@drgn/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "drgn voice desktop app",
+  "author": "drgn",
+  "main": "out/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && node scripts/dev.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "typecheck": "tsc -p tsconfig.json",
+    "dist": "node scripts/build.mjs && electron-builder",
+    "dist:dir": "node scripts/build.mjs && electron-builder --dir"
+  },
+  "dependencies": {
+    "uiohook-napi": "1.5.5"
+  },
+  "devDependencies": {
+    "@drgn/core": "workspace:*",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "@types/node": "^26.6.12",
+    "typescript": "~7.0.2"
+  }
+}

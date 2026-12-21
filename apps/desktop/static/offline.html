@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"
+    />
+    <title>drgn voice</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f3f5f7;
+        --card: #ffffff;
+        --line: #e2e5ea;
+        --fg: #1b1d21;
+        --dim: #677080;
+        --accent: #0f766e;
+        --accent-hover: #115e59;
+        font-family: 'Google Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141518;
+          --card: #1b1d21;
+          --line: #2c2f35;
+          --fg: #e6e8eb;
+          --dim: #959ba6;
+          --accent: #0d9488;
+          --accent-hover: #0f766e;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      main {
+        width: min(400px, calc(100vw - 48px));
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 32px;
+        text-align: center;
+      }
+      svg {
+        width: 48px;
+        height: 48px;
+        color: var(--accent);
+        opacity: 0.85;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 16px 0 6px;
+      }
+      p {
+        margin: 0;
+        color: var(--dim);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .detail {
+        margin-top: 8px;
+        font-size: 12px;
+      }
+      button {
+        margin-top: 20px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        padding: 9px 20px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="3 1 45 46" aria-hidden="true">
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          d="M10 46 L22 40 L30 36 L44 31 L33 28.5 L46 24 L44 20 L34 17 L31 15.6 L25 5 L27.6 14 L13 3 L21.5 15 L16 18 L7 17 L14 23 L5 28 L13 30 L5 38 L12 38 Z M28.6 20 L35.2 19.4 L31.6 22.6 Z M41 21.4 L43.6 21 L42 23 Z"
+        />
+      </svg>
+      <h1>Không kết nối được máy chủ</h1>
+      <p>Kiểm tra mạng của bạn. Ứng dụng tự thử lại sau <span id="count">10</span> giây.</p>
+      <p class="detail" id="detail"></p>
+      <button id="retry" type="button">Thử lại ngay</button>
+    </main>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const detail = [params.get('server'), params.get('detail')].filter(Boolean).join(' · ')
+      document.getElementById('detail').textContent = detail
+      const retry = () => window.drgnOffline?.retry()
+      document.getElementById('retry').addEventListener('click', retry)
+      let left = 10
+      const count = document.getElementById('count')
+      setInterval(() => {
+        left -= 1
+        if (left <= 0) {
+          left = 10
+          retry()
+        }
+        count.textContent = String(left)
+      }, 1000)
+    </script>
+  </body>
+</html>

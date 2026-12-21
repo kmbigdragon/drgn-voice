@@ -1,0 +1,74 @@
+/*
+ * Tailwind and Mantine side by side. Layer order decides who wins: Tailwind's
+ * reset sits under Mantine's components, utilities sit on top of both.
+ */
+@layer theme, base, mantine, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@mantine/core/styles.layer.css';
+@import '@mantine/notifications/styles.layer.css';
+
+/* Mantine stores the scheme on <html>, so `dark:` follows the toggle. */
+@custom-variant dark (&:where([data-mantine-color-scheme='dark'], [data-mantine-color-scheme='dark'] *));
+
+@theme {
+  --font-sans: 'Google Sans Variable', 'Google Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+}
+
+/* Surfaces, named by role. Dark values match the theme's dark palette. */
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-panel: var(--app-panel);
+  --color-raised: var(--app-raised);
+  --color-tile: var(--app-tile);
+  --color-hover: var(--app-hover);
+  --color-line: var(--app-line);
+  --color-dim: var(--mantine-color-dimmed);
+  --color-fg: var(--mantine-color-text);
+}
+
+:root {
+  --app-bg: #f3f5f7;
+  --app-panel: #fafbfc;
+  --app-raised: #ffffff;
+  --app-tile: #e4e8ec;
+  --app-hover: rgb(15 23 42 / 5%);
+  --app-line: #e2e6ea;
+}
+
+:root[data-mantine-color-scheme='dark'] {
+  --app-bg: #141518;
+  --app-panel: #1b1d21;
+  --app-raised: #23262b;
+  --app-tile: #2a2d34;
+  --app-hover: rgb(255 255 255 / 5%);
+  --app-line: rgb(255 255 255 / 7%);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Icons sit inline with text unless a layout says otherwise. */
+svg {
+  display: inline-block;
+}
+
+@keyframes voice-bars {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}

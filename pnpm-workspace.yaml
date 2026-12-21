@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Install scripts that may run: electron downloads its runtime, esbuild picks
+# its native binary. uiohook-napi ships N-API prebuilds and needs no script.
+allowBuilds:
+  electron: true
+  esbuild: true
+  uiohook-napi: false
+  electron-winstaller: false

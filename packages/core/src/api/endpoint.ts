@@ -1,0 +1,20 @@
+// Where the server is. A page the server itself serves needs no setup; any
+// other client (mobile, a desktop shell loading local files) calls setServer.
+
+let base = ''
+
+export function setServer(url: string) {
+  base = url.replace(/\/+$/, '')
+}
+
+/** Whether requests go to another origin, which needs explicit credentials. */
+export const crossOrigin = () => base !== ''
+
+export function httpUrl(path: string) {
+  return base + path
+}
+
+export function wsUrl(path: string) {
+  const origin = base || `${location.protocol}//${location.host}`
+  return origin.replace(/^http/, 'ws') + path
+}
