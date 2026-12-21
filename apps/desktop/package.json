@@ -1,7 +1,7 @@
 {
   "name": "@drgn/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "drgn voice desktop app",
   "author": "drgn",
   "main": "out/main.cjs",
@@ -18,10 +18,10 @@
   },
   "devDependencies": {
     "@drgn/core": "workspace:*",
+    "@types/node": "^26.6.12",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "@types/node": "^26.6.12",
     "typescript": "~7.0.2"
   }
 }
