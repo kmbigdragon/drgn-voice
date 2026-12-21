@@ -39,7 +39,7 @@ gateway.onStatus((status) => {
 gateway.on('snapshot', ({ self, rooms }) => {
   useSession.setState((s) => ({
     rooms: sortRooms([...rooms]),
-    account: self ? { email: '', ...s.account, id: self.id, username: self.username } : s.account,
+    account: self ? { email: '', ...s.account, id: self.id, username: self.username, avatarUrl: self.avatarUrl } : s.account,
   }))
 })
 
@@ -53,10 +53,17 @@ gateway.on('roomRemoved', ({ roomId }) => {
 })
 
 gateway.on('profileUpdated', ({ self }) => {
-  useSession.setState((s) => ({ account: s.account && self ? { ...s.account, username: self.username } : s.account }))
+  useSession.setState((s) => ({
+    account: s.account && self ? { ...s.account, username: self.username, avatarUrl: self.avatarUrl } : s.account,
+  }))
 })
 
+let bootstrapped = false
+
+/** Restores the login and connects. Only the first call does anything. */
 export async function bootstrapSession() {
+  if (bootstrapped) return
+  bootstrapped = true
   try {
     const account = await auth.restoreSession()
     if (account) useSession.getState().signedIn(account)

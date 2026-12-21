@@ -19,12 +19,27 @@ type EventValue<C extends EventCase> = Extract<ServerBody, { case: C }>['value']
 
 export type GatewayStatus = 'connecting' | 'online' | 'offline' | 'signed-out'
 
+/** The server refused a request; `code` says why. */
 export class RequestError extends Error {
   readonly code: ErrorCode
 
   constructor(code: ErrorCode, message: string) {
     super(message)
     this.code = code
+  }
+}
+
+/**
+ * A request that never got an answer: the socket was down or dropped
+ * ("offline"), or the server took too long ("timeout"). Clients turn the
+ * reason into text in their own language.
+ */
+export class ConnectionError extends Error {
+  readonly reason: 'offline' | 'timeout'
+
+  constructor(reason: 'offline' | 'timeout') {
+    super(reason === 'offline' ? 'not connected to the server' : 'the server did not answer')
+    this.reason = reason
   }
 }
 
@@ -71,13 +86,13 @@ class Gateway {
   request(body: ClientBody): Promise<ServerBody> {
     const socket = this.socket
     if (!socket || socket.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error('Mất kết nối tới máy chủ'))
+      return Promise.reject(new ConnectionError('offline'))
     }
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        reject(new Error('Máy chủ không phản hồi'))
+        reject(new ConnectionError('timeout'))
       }, REQUEST_TIMEOUT)
       this.pending.set(id, {
         resolve: (reply) => {
@@ -122,7 +137,7 @@ class Gateway {
     socket.onclose = () => {
       if (this.socket !== socket) return
       this.socket = null
-      for (const { reject } of this.pending.values()) reject(new Error('Mất kết nối tới máy chủ'))
+      for (const { reject } of this.pending.values()) reject(new ConnectionError('offline'))
       this.pending.clear()
       if (this.wanted) this.scheduleRetry()
     }
@@ -161,18 +176,3 @@ class Gateway {
 }
 
 export const gateway = new Gateway()
-
-const errorMessages: Partial<Record<ErrorCode, string>> = {
-  [ErrorCode.ROOM_NOT_FOUND]: 'Phòng này không còn tồn tại.',
-  [ErrorCode.WRONG_PASSWORD]: 'Mật khẩu phòng không đúng.',
-  [ErrorCode.ROOM_FULL]: 'Phòng đã đầy.',
-  [ErrorCode.RATE_LIMITED]: 'Bạn thử quá nhiều lần, hãy đợi một lát.',
-  [ErrorCode.NOT_IN_ROOM]: 'Bạn chưa ở trong phòng nào.',
-}
-
-/** A message for the user, in Vietnamese, for anything a request may throw. */
-export function describeError(error: unknown): string {
-  if (error instanceof RequestError) return errorMessages[error.code] ?? 'Yêu cầu không hợp lệ.'
-  if (error instanceof Error) return error.message
-  return 'Đã có lỗi xảy ra.'
-}

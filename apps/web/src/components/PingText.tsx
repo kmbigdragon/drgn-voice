@@ -1,4 +1,5 @@
 import { Tooltip } from '@mantine/core'
+import { useT } from '../i18n'
 import { pingTone } from './ping'
 
 const toneClass = {
@@ -9,9 +10,10 @@ const toneClass = {
 }
 
 export function PingText({ ms, className = '' }: { ms: number | undefined; className?: string }) {
+  const T = useT()
   if (!ms) return null
   return (
-    <Tooltip label="Độ trễ khứ hồi tới máy chủ">
+    <Tooltip label={T.ping.tooltip}>
       <span className={`shrink-0 text-xs font-medium tabular-nums ${toneClass[pingTone(ms)]} ${className}`}>{ms} ms</span>
     </Tooltip>
   )

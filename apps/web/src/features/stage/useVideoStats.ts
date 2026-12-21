@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Messages } from '../../i18n/en'
 
 export type VideoStats = {
   width: number
@@ -58,18 +59,14 @@ export function useVideoStats(endpoint: RTCRtpReceiver | RTCRtpSender | undefine
   return enabled ? stats : null
 }
 
-const limitationText: Record<string, string> = {
-  cpu: 'giới hạn bởi CPU',
-  bandwidth: 'giới hạn bởi mạng',
-}
-
-export function formatStats(s: VideoStats): string {
+/** One line of numbers; takes the strings from useT() so it follows the language. */
+export function formatStats(s: VideoStats, m: Messages): string {
   const parts = [`${s.width}×${s.height}`, `${s.fps} fps`]
   // Sent and captured rates apart tell whether frames are missing at the
   // source (static content) or dropped by the encoder (network, CPU).
-  if (s.sourceFps !== undefined && Math.abs(s.sourceFps - s.fps) > 3) parts[1] += ` / nguồn ${s.sourceFps}`
+  if (s.sourceFps !== undefined && Math.abs(s.sourceFps - s.fps) > 3) parts[1] += ` / ${m.stage.sourceFps(s.sourceFps)}`
   if (s.kbps) parts.push(s.kbps >= 1000 ? `${(s.kbps / 1000).toFixed(1)} Mbps` : `${s.kbps} kbps`)
   if (s.codec) parts.push(s.codec + (s.hardware === true ? ' · GPU' : s.hardware === false ? ' · CPU' : ''))
-  if (s.limitation && limitationText[s.limitation]) parts.push(limitationText[s.limitation])
+  if (s.limitation && m.stage.limitedBy[s.limitation]) parts.push(m.stage.limitedBy[s.limitation])
   return parts.join(' · ')
 }

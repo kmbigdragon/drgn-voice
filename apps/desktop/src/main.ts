@@ -23,6 +23,7 @@ import {
 import path from 'node:path'
 import { loadConfig, saveConfig, type Bounds } from './config'
 import { GlobalPushToTalk } from './ptt'
+import { text } from './strings'
 
 type PickedSource = { id: string; audio: boolean } | null
 
@@ -98,7 +99,8 @@ function showOffline(detail: string) {
 }
 
 function showServer() {
-  void win?.loadURL(server)
+  // /app skips the home page, which is for visitors of the website.
+  void win?.loadURL(`${server}/app`)
 }
 
 /** Ends any open picker; the page that asked is gone. */
@@ -194,20 +196,21 @@ function createWindow() {
     resolvePicks()
   })
   contents.on('context-menu', (_event, params) => {
+    const t = text()
     const items: MenuItemConstructorOptions[] = []
     if (params.isEditable) {
       items.push(
-        { role: 'cut', label: 'Cắt' },
-        { role: 'copy', label: 'Sao chép' },
-        { role: 'paste', label: 'Dán' },
+        { role: 'cut', label: t.cut },
+        { role: 'copy', label: t.copy },
+        { role: 'paste', label: t.paste },
         { type: 'separator' },
-        { role: 'selectAll', label: 'Chọn tất cả' },
+        { role: 'selectAll', label: t.selectAll },
       )
     } else if (params.selectionText.trim()) {
-      items.push({ role: 'copy', label: 'Sao chép' })
+      items.push({ role: 'copy', label: t.copy })
     }
     if (params.linkURL && /^https?:/i.test(params.linkURL)) {
-      items.push({ label: 'Mở liên kết trong trình duyệt', click: () => openExternal(params.linkURL) })
+      items.push({ label: t.openLink, click: () => openExternal(params.linkURL) })
     }
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win ?? undefined })
   })
@@ -242,9 +245,9 @@ function createTray() {
   tray.setToolTip('drgn voice')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Mở drgn voice', click: showWindow },
+      { label: text().open, click: showWindow },
       { type: 'separator' },
-      { label: 'Thoát', click: () => app.quit() },
+      { label: text().quit, click: () => app.quit() },
     ]),
   )
   tray.on('click', showWindow)

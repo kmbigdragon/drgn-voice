@@ -1,6 +1,7 @@
 import { notifications } from '@mantine/notifications'
-import { describeError } from '@drgn/core/api/gateway'
 import { useSession } from '@drgn/core/session'
+import { t } from '../../i18n'
+import { describeError } from '../../i18n/errors'
 import { openUi } from '../../stores/ui'
 import { joinRoom, useVoice } from '../../stores/voice'
 
@@ -15,6 +16,6 @@ export function requestJoin(roomId: string) {
   }
   joinRoom(roomId).then(
     () => openUi({ navOpen: false }),
-    (error) => notifications.show({ color: 'red', title: 'Không vào được phòng', message: describeError(error) }),
+    (error) => notifications.show({ color: 'red', title: t().joinRoom.failed, message: describeError(error) }),
   )
 }

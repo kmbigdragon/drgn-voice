@@ -3,7 +3,7 @@
 
 import { notifications } from '@mantine/notifications'
 import { create } from 'zustand'
-import { describeError, gateway, RequestError } from '@drgn/core/api/gateway'
+import { gateway, RequestError } from '@drgn/core/api/gateway'
 import { desktop } from '@drgn/core/desktop'
 import { captureCamera, captureScreen } from '../media/capture'
 import { cameraLayers, screenLayers, trackSize, type ScreenOptions } from '@drgn/core/media/layers'
@@ -12,6 +12,8 @@ import { MediaLink, type RemoteMedia } from '@drgn/core/media/link'
 import { Gate, Microphone } from '../media/microphone'
 import { ErrorCode, Quality, Source, type Room, type View } from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
+import { t } from '../i18n'
+import { describeError } from '../i18n/errors'
 import { useSettings } from './settings'
 
 export type VoicePhase = 'idle' | 'joining' | 'connecting' | 'connected' | 'reconnecting'
@@ -129,10 +131,8 @@ async function openMicrophone(): Promise<Microphone | null> {
     const denied = (error as DOMException).name === 'NotAllowedError'
     notifications.show({
       color: 'yellow',
-      title: 'Không dùng được micro',
-      message: denied
-        ? 'Trình duyệt đã chặn quyền micro. Bạn vẫn nghe được, hãy cấp quyền rồi vào lại phòng để nói.'
-        : 'Không tìm thấy micro. Bạn vẫn nghe được mọi người.',
+      title: t().voice.micUnavailable,
+      message: denied ? t().voice.micDenied : t().voice.micMissing,
     })
     return null
   }
@@ -167,7 +167,7 @@ async function enter(build: (media: MediaInit) => EnterRequest, roomPassword: st
       set({ micUnavailable: !mic })
     }
     const reply = await gateway.request(build(mediaState()))
-    if (reply.case !== 'roomJoined' || !reply.value.room) throw new Error('Phản hồi không hợp lệ')
+    if (reply.case !== 'roomJoined' || !reply.value.room) throw new Error(t().errors.badReply)
     if (switching) teardownMedia()
     password = roomPassword
     set({ roomId: reply.value.room.id, phase: 'connecting', speaking: {}, pings: {}, remote: {}, focus: null })
@@ -334,7 +334,7 @@ export async function startCamera() {
     publishMedia()
   } catch (error) {
     if (get().camera) await stopCamera()
-    notifications.show({ color: 'red', title: 'Không bật được camera', message: describeMediaError(error) })
+    notifications.show({ color: 'red', title: t().voice.cameraFailed, message: describeMediaError(error) })
   }
 }
 
@@ -357,9 +357,8 @@ export async function startScreenShare(options: ScreenOptions) {
     if (capture.audioDropped) {
       notifications.show({
         color: 'yellow',
-        title: 'Đã bỏ âm thanh chia sẻ',
-        message:
-          'Trình duyệt này không tách được tiếng của drgn voice khỏi âm thanh máy tính, nên chia sẻ kèm âm thanh sẽ làm mọi người nghe lại chính mình. Hãy chia sẻ một tab, hoặc dùng Chrome/Edge mới hay app máy tính.',
+        title: t().voice.audioDroppedTitle,
+        message: t().voice.audioDropped,
       })
     }
   } catch (error) {
@@ -367,7 +366,7 @@ export async function startScreenShare(options: ScreenOptions) {
     // Cancelling the picker: NotAllowedError in browsers, AbortError in the desktop app.
     const cancelled = name === 'NotAllowedError' || (name === 'AbortError' && !!desktop())
     if (!cancelled) {
-      notifications.show({ color: 'red', title: 'Không chia sẻ được màn hình', message: describeMediaError(error) })
+      notifications.show({ color: 'red', title: t().voice.screenFailed, message: describeMediaError(error) })
     }
     return
   }
@@ -383,7 +382,7 @@ export async function startScreenShare(options: ScreenOptions) {
     publishMedia()
   } catch (error) {
     await stopScreenShare()
-    notifications.show({ color: 'red', title: 'Không chia sẻ được màn hình', message: describeMediaError(error) })
+    notifications.show({ color: 'red', title: t().voice.screenFailed, message: describeMediaError(error) })
   } finally {
     // The old source stops only once the new one is on the wire, so viewers see no gap.
     stopStream(previous)
@@ -419,12 +418,12 @@ export function setViews(views: { userId: string; source: Source; quality: Quali
 function describeMediaError(error: unknown): string {
   switch ((error as DOMException).name) {
     case 'NotAllowedError':
-      return 'Trình duyệt đã chặn quyền truy cập.'
+      return t().voice.media.denied
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return 'Không tìm thấy thiết bị phù hợp.'
+      return t().voice.media.notFound
     case 'NotReadableError':
-      return 'Thiết bị đang được ứng dụng khác sử dụng.'
+      return t().voice.media.busy
     default:
       return describeError(error)
   }
@@ -452,7 +451,7 @@ gateway.on('roomUpserted', ({ room }) => {
 
 gateway.on('evicted', () => {
   cleanup()
-  notifications.show({ title: 'Đã rời phòng', message: 'Bạn vừa vào phòng từ một tab hoặc thiết bị khác.' })
+  notifications.show({ title: t().voice.leftTitle, message: t().voice.leftText })
 })
 
 // The server forgets members whose socket drops; get back in on reconnect.
@@ -477,8 +476,8 @@ gateway.on('snapshot', async () => {
     const gone = error instanceof RequestError && error.code === ErrorCode.ROOM_NOT_FOUND
     notifications.show({
       color: 'yellow',
-      title: 'Mất kết nối phòng',
-      message: gone ? 'Phòng đã đóng khi bạn mất kết nối.' : describeError(error),
+      title: t().voice.lostTitle,
+      message: gone ? t().voice.lostText : describeError(error),
     })
   }
 })
@@ -493,7 +492,7 @@ useSettings.subscribe((now, before) => {
     now.autoGainControl !== before.autoGainControl
   ) {
     void mic.update(micSettings()).catch((error) =>
-      notifications.show({ color: 'red', title: 'Không đổi được micro', message: describeMediaError(error) }),
+      notifications.show({ color: 'red', title: t().voice.micChangeFailed, message: describeMediaError(error) }),
     )
   }
   if (now.inputMode !== before.inputMode || now.voiceThreshold !== before.voiceThreshold) applyGate()
@@ -539,4 +538,9 @@ export async function startMicTest(onLevel: (db: number) => void, onTransmitting
 
 export async function changeUsername(username: string) {
   await gateway.request({ case: 'updateProfile', value: { username } })
+}
+
+/** Sets the profile picture to uploaded image bytes or an https link; neither removes it. */
+export async function setAvatar(avatar: { image?: Uint8Array; url?: string }) {
+  await gateway.request({ case: 'setAvatar', value: avatar })
 }

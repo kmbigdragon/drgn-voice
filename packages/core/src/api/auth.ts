@@ -1,7 +1,7 @@
 // Account endpoints. Tokens live in httpOnly cookies the browser attaches by
 // itself, so nothing here ever touches a token.
 
-export type Account = { id: string; email: string; username: string }
+export type Account = { id: string; email: string; username: string; avatarUrl: string }
 
 export class ApiError extends Error {
   readonly status: number
@@ -14,13 +14,13 @@ export class ApiError extends Error {
   }
 }
 
-import { crossOrigin, httpUrl } from './endpoint'
+import { crossOrigin, httpUrl, languageHeader } from './endpoint'
 
 async function call<T = Account>(method: string, path: string, body?: unknown): Promise<T | null> {
   const response = await fetch(httpUrl(`/api/auth/${path}`), {
     method,
     credentials: crossOrigin() ? 'include' : 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...languageHeader(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   })
   if (response.status === 204) return null
@@ -57,10 +57,13 @@ export async function restoreSession(): Promise<Account | null> {
   }
 }
 
-export const passwordRules: { label: string; test: (value: string) => boolean }[] = [
-  { label: 'Ít nhất 8 ký tự', test: (v) => [...v].length >= 8 },
-  { label: 'Có chữ thường', test: (v) => /\p{Ll}/u.test(v) },
-  { label: 'Có chữ hoa', test: (v) => /\p{Lu}/u.test(v) },
-  { label: 'Có chữ số', test: (v) => /\p{Nd}/u.test(v) },
-  { label: 'Có ký tự đặc biệt', test: (v) => /[^\p{L}\p{Nd}]/u.test(v) },
+export type PasswordRule = 'length' | 'lower' | 'upper' | 'digit' | 'symbol'
+
+/** What the server requires of a password. Clients label each rule themselves. */
+export const passwordRules: { id: PasswordRule; test: (value: string) => boolean }[] = [
+  { id: 'length', test: (v) => [...v].length >= 8 },
+  { id: 'lower', test: (v) => /\p{Ll}/u.test(v) },
+  { id: 'upper', test: (v) => /\p{Lu}/u.test(v) },
+  { id: 'digit', test: (v) => /\p{Nd}/u.test(v) },
+  { id: 'symbol', test: (v) => /[^\p{L}\p{Nd}]/u.test(v) },
 ]

@@ -1,10 +1,13 @@
-import { ActionIcon, Avatar, Button, ScrollArea, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, ScrollArea, Tooltip } from '@mantine/core'
 import { IconPhoneOff, IconPlus, IconScreenShare, IconScreenShareOff, IconVideo, IconVideoOff } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { ColorSchemeToggle } from '../components/ColorSchemeToggle'
+import { LanguageToggle } from '../components/LanguageToggle'
 import { Logo } from '../components/Logo'
 import { pingTone } from '../components/ping'
 import { PingText } from '../components/PingText'
+import { UserAvatar } from '../components/UserAvatar'
+import { useT } from '../i18n'
 import { useSession } from '@drgn/core/session'
 import { keyLabel, useSettings } from '../stores/settings'
 import { openUi } from '../stores/ui'
@@ -19,14 +22,6 @@ import {
 } from '../stores/voice'
 import { ChangeSourceButton, DeafenButton, MuteButton, SettingsButton } from './controls'
 import { RoomList } from './rooms/RoomList'
-
-const phaseLabel = {
-  idle: '',
-  joining: 'Đang vào phòng…',
-  connecting: 'Đang kết nối…',
-  connected: 'Đã kết nối giọng nói',
-  reconnecting: 'Đang kết nối lại…',
-}
 
 /** Three bars lit by connection quality, like a phone's signal meter. */
 function SignalBars({ ms, connected }: { ms: number | undefined; connected: boolean }) {
@@ -81,6 +76,7 @@ function VoicePanel() {
   const camera = useVoice((s) => !!s.camera)
   const screen = useVoice((s) => !!s.screen)
   const room = useCurrentRoom()
+  const T = useT()
   if (!room || phase === 'idle') return null
   const connected = phase === 'connected'
   return (
@@ -93,7 +89,7 @@ function VoicePanel() {
               connected ? 'text-teal-700 dark:text-teal-400' : 'text-amber-600 dark:text-amber-400'
             }`}
           >
-            {phaseLabel[phase]}
+            {T.sidebar.phase[phase]}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-dim">
             <span className="truncate">{room.name}</span>
@@ -105,8 +101,8 @@ function VoicePanel() {
             )}
           </div>
         </div>
-        <Tooltip label="Rời phòng">
-          <ActionIcon variant="light" color="red" size="lg" onClick={() => void leaveRoom()} aria-label="Rời phòng">
+        <Tooltip label={T.sidebar.leave}>
+          <ActionIcon variant="light" color="red" size="lg" onClick={() => void leaveRoom()} aria-label={T.sidebar.leave}>
             <IconPhoneOff size={18} stroke={1.75} />
           </ActionIcon>
         </Tooltip>
@@ -115,14 +111,14 @@ function VoicePanel() {
         <PanelToggle
           active={camera}
           icon={camera ? <IconVideo size={16} stroke={1.75} /> : <IconVideoOff size={16} stroke={1.75} />}
-          label="Camera"
+          label={T.sidebar.camera}
           onClick={() => void (camera ? stopCamera() : startCamera())}
         />
         <div className="flex min-w-0 gap-1.5">
           <PanelToggle
             active={screen}
             icon={screen ? <IconScreenShareOff size={16} stroke={1.75} /> : <IconScreenShare size={16} stroke={1.75} />}
-            label={screen ? 'Dừng' : 'Màn hình'}
+            label={screen ? T.sidebar.stop : T.sidebar.screen}
             onClick={() => (screen ? void stopScreenShare() : openUi({ screenShare: true }))}
           />
           <ChangeSourceButton size={34} icon={16} variant="default" />
@@ -141,20 +137,21 @@ function UserPanel() {
   const muted = useVoice((s) => s.muted || s.deafened)
   const ptt = useSettings((s) => s.inputMode === 'ptt')
   const pttKey = useSettings((s) => s.pttKey)
+  const T = useT()
 
-  let subtitle = status === 'online' ? 'Trực tuyến' : 'Đang kết nối…'
+  let subtitle = status === 'online' ? T.sidebar.online : T.sidebar.connecting
   if (status === 'online' && inRoom) {
-    if (muted) subtitle = 'Đã tắt micro'
-    else if (speaking) subtitle = 'Đang nói'
-    else if (ptt) subtitle = `Giữ ${keyLabel(pttKey)} để nói`
+    if (muted) subtitle = T.sidebar.micOff
+    else if (speaking) subtitle = T.sidebar.speaking
+    else if (ptt) subtitle = T.sidebar.holdToTalk(keyLabel(pttKey, T))
   }
 
   return (
     <div className="flex items-center gap-2 px-3 py-2.5">
       <div className="relative shrink-0">
-        <Avatar
+        <UserAvatar
           name={account?.username}
-          color="initials"
+          url={account?.avatarUrl}
           size={36}
           className={`ring-2 ring-offset-2 ring-offset-panel transition-shadow duration-100 ${
             speaking ? 'ring-teal-500' : 'ring-transparent'
@@ -181,18 +178,22 @@ function UserPanel() {
 
 export function Sidebar() {
   const count = useSession((s) => s.rooms.length)
+  const T = useT()
   return (
     <div className="flex h-full flex-col">
       <div className="hidden h-14 shrink-0 items-center justify-between px-4 sm:flex">
         <Logo />
-        <ColorSchemeToggle />
+        <div className="flex items-center">
+          <LanguageToggle />
+          <ColorSchemeToggle />
+        </div>
       </div>
       <div className="flex items-center justify-between px-4 pt-2 pb-1.5">
         <span className="text-[11px] font-semibold tracking-wider text-dim uppercase">
-          Phòng thoại{count > 0 && <span className="ml-1.5 opacity-70">{count}</span>}
+          {T.sidebar.rooms}{count > 0 && <span className="ml-1.5 opacity-70">{count}</span>}
         </span>
-        <Tooltip label="Tạo phòng">
-          <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => openUi({ createRoom: true })} aria-label="Tạo phòng">
+        <Tooltip label={T.sidebar.createRoom}>
+          <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => openUi({ createRoom: true })} aria-label={T.sidebar.createRoom}>
             <IconPlus size={16} stroke={2} />
           </ActionIcon>
         </Tooltip>

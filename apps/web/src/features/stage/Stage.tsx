@@ -1,6 +1,8 @@
-import { Tooltip } from '@mantine/core'
-import { IconLock, IconUsers, IconVolume } from '@tabler/icons-react'
+import { ActionIcon, CopyButton, Tooltip } from '@mantine/core'
+import { IconCheck, IconLink, IconLock, IconUsers, IconVolume } from '@tabler/icons-react'
 import { useEffect } from 'react'
+import { useT } from '../../i18n'
+import { roomLink } from '../../stores/route'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
 import { setFocus, useCurrentRoom, useVoice } from '../../stores/voice'
 import { CameraButton, ChangeSourceButton, DeafenButton, LeaveButton, MuteButton, ScreenButton, SettingsButton } from '../controls'
@@ -25,6 +27,7 @@ export function Stage() {
   const { ref, width, height } = useTileArea()
   const tiles = tilesOf(room?.members ?? [])
   const focused = tiles.find((t) => t.key === focus)
+  const T = useT()
 
   // Someone starting to share their screen is what everyone wants to see.
   const screenKeys = tiles.filter((t) => t.kind === Source.SCREEN).map((t) => t.key)
@@ -45,11 +48,38 @@ export function Stage() {
         <span className="text-dim">{room.locked ? <IconLock size={18} stroke={1.75} /> : <IconVolume size={18} stroke={1.75} />}</span>
         <h1 className="truncate text-[15px] font-semibold">{room.name}</h1>
         {room.locked && (
-          <Tooltip label="Phòng có mật khẩu">
-            <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">Riêng tư</span>
+          <Tooltip label={T.stage.hasPassword}>
+            <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">{T.stage.private}</span>
           </Tooltip>
         )}
-        <span className="ml-auto flex items-center gap-1.5 text-sm text-dim">
+        {room.code && (
+          <div className="ml-auto flex items-center gap-0.5">
+            <CopyButton value={room.code}>
+              {({ copied, copy }) => (
+                <Tooltip label={copied ? T.common.copied : T.stage.copyCode}>
+                  <button
+                    type="button"
+                    onClick={copy}
+                    className="rounded-md bg-hover px-2 py-0.5 font-mono text-[13px] font-medium tracking-wide text-fg transition-colors hover:bg-teal-500/12"
+                    aria-label={`${T.rooms.code}: ${room.code}`}
+                  >
+                    {room.code}
+                  </button>
+                </Tooltip>
+              )}
+            </CopyButton>
+            <CopyButton value={roomLink(room.code)}>
+              {({ copied, copy }) => (
+                <Tooltip label={copied ? T.stage.linkCopied : T.stage.copyLink}>
+                  <ActionIcon variant="subtle" color={copied ? 'teal' : 'gray'} onClick={copy} aria-label={T.stage.copyLink}>
+                    {copied ? <IconCheck size={16} /> : <IconLink size={16} stroke={1.75} />}
+                  </ActionIcon>
+                </Tooltip>
+              )}
+            </CopyButton>
+          </div>
+        )}
+        <span className={`${room.code ? 'ml-3' : 'ml-auto'} flex items-center gap-1.5 text-sm text-dim`}>
           <IconUsers size={16} stroke={1.75} />
           {room.members.length}
         </span>

@@ -1,6 +1,8 @@
-import { Avatar, Popover, Slider, Tooltip, UnstyledButton } from '@mantine/core'
+import { Popover, Slider, Tooltip, UnstyledButton } from '@mantine/core'
 import { IconHeadphonesOff, IconLock, IconMicrophoneOff, IconVideo, IconVolume } from '@tabler/icons-react'
 import { PingText } from '../../components/PingText'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useT } from '../../i18n'
 import type { Member, Room } from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
 import { useSettings } from '../../stores/settings'
@@ -8,25 +10,27 @@ import { useSelfId, useVoice } from '../../stores/voice'
 import { requestJoin } from './actions'
 
 export function LiveBadge() {
+  const T = useT()
   return (
     <span className="rounded bg-red-600 px-1 py-px text-[10px] leading-tight font-bold tracking-wide text-white uppercase">
-      Live
+      {T.rooms.live}
     </span>
   )
 }
 
 export function MemberStatus({ member, className = 'text-dim' }: { member: Member; className?: string }) {
+  const T = useT()
   return (
     <span className={`flex shrink-0 items-center gap-1 ${className}`}>
       {member.screen && <LiveBadge />}
       {member.camera && <IconVideo size={14} stroke={1.75} />}
       {member.muted && !member.deafened && (
-        <Tooltip label="Đã tắt micro">
+        <Tooltip label={T.rooms.micOff}>
           <IconMicrophoneOff size={14} stroke={1.75} className="text-red-500" />
         </Tooltip>
       )}
       {member.deafened && (
-        <Tooltip label="Đã tắt âm thanh">
+        <Tooltip label={T.rooms.soundOff}>
           <IconHeadphonesOff size={14} stroke={1.75} className="text-red-500" />
         </Tooltip>
       )}
@@ -37,10 +41,11 @@ export function MemberStatus({ member, className = 'text-dim' }: { member: Membe
 export function VolumeControl({ userId }: { userId: string }) {
   const volume = useSettings((s) => s.volumes[userId] ?? 1)
   const setVolume = useSettings((s) => s.setVolume)
+  const T = useT()
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-semibold tracking-wider text-dim uppercase">Âm lượng</span>
+        <span className="font-semibold tracking-wider text-dim uppercase">{T.rooms.volume}</span>
         <span className="font-medium tabular-nums">{Math.round(volume * 100)}%</span>
       </div>
       <Slider
@@ -68,9 +73,9 @@ function MemberRow({ member, inMyRoom }: { member: Member; inMyRoom: boolean }) 
         interactive ? 'hover:bg-hover' : 'cursor-default'
       }`}
     >
-      <Avatar
+      <UserAvatar
         name={member.username}
-        color="initials"
+        url={member.avatarUrl}
         size={22}
         className={`shrink-0 ring-2 ring-offset-1 ring-offset-panel transition-shadow duration-75 ${
           speaking ? 'ring-teal-500' : 'ring-transparent'
@@ -90,7 +95,7 @@ function MemberRow({ member, inMyRoom }: { member: Member; inMyRoom: boolean }) 
       <Popover.Target>{row}</Popover.Target>
       <Popover.Dropdown>
         <div className="mb-3 flex items-center gap-2">
-          <Avatar name={member.username} color="initials" size={28} />
+          <UserAvatar name={member.username} url={member.avatarUrl} size={28} />
           <span className="font-semibold">{member.username}</span>
         </div>
         <VolumeControl userId={member.userId} />
@@ -103,6 +108,7 @@ function RoomItem({ room }: { room: Room }) {
   const myRoom = useVoice((s) => s.roomId)
   const joining = useVoice((s) => s.phase === 'joining')
   const active = myRoom === room.id
+  const T = useT()
   const Icon = room.locked ? IconLock : IconVolume
   return (
     <div>
@@ -112,7 +118,7 @@ function RoomItem({ room }: { room: Room }) {
         }`}
         disabled={joining}
         onClick={() => requestJoin(room.id)}
-        title={active ? undefined : 'Vào phòng'}
+        title={active ? undefined : T.rooms.join}
       >
         <Icon size={18} stroke={1.75} className={`shrink-0 ${active ? '' : 'text-dim group-hover:text-fg'}`} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{room.name}</span>
@@ -133,8 +139,9 @@ function RoomItem({ room }: { room: Room }) {
 
 export function RoomList() {
   const rooms = useSession((s) => s.rooms)
+  const T = useT()
   if (!rooms.length) {
-    return <p className="px-2 py-4 text-sm text-dim">Chưa có phòng nào. Hãy tạo phòng đầu tiên.</p>
+    return <p className="px-2 py-4 text-sm text-dim">{T.rooms.empty}</p>
   }
   return (
     <div className="flex flex-col gap-0.5 pb-2">

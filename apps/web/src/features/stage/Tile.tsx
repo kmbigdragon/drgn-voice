@@ -1,7 +1,9 @@
-import { ActionIcon, Avatar, Button, Popover, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Popover, Tooltip } from '@mantine/core'
 import { IconArrowsMaximize, IconArrowsMinimize, IconEyeOff, IconMaximize, IconScreenShare, IconVolume } from '@tabler/icons-react'
 import { useRef, type MouseEvent } from 'react'
 import { PingText } from '../../components/PingText'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useT } from '../../i18n'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
 import { useSettings } from '../../stores/settings'
 import { changeScreenSource, setFocus, stopScreenShare, useSelfId, useVoice } from '../../stores/voice'
@@ -22,6 +24,7 @@ const chip = 'rounded-lg bg-black/55 text-white backdrop-blur-sm'
 export function Tile({ member, kind, focused, size }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const isSelf = member.userId === useSelfId()
+  const T = useT()
   const speaking = useVoice((s) => kind === Source.CAMERA && !!s.speaking[member.userId])
   const ping = useVoice((s) => s.pings[member.userId])
   const receiver = useVoice((s) => s.remote[member.userId]?.[kind === Source.CAMERA ? 'camera' : 'screen'])
@@ -65,8 +68,8 @@ export function Tile({ member, kind, focused, size }: Props) {
           </span>
           {!small && (
             <>
-              <p className="font-semibold">Bạn đang chia sẻ màn hình</p>
-              <p className="max-w-xs text-xs text-white/60">Bản xem trước đang tắt để dành toàn bộ GPU cho việc mã hóa.</p>
+              <p className="font-semibold">{T.stage.sharingTitle}</p>
+              <p className="max-w-xs text-xs text-white/60">{T.stage.previewOff}</p>
             </>
           )}
           <div className={`flex flex-wrap justify-center gap-2 ${small ? '' : 'mt-1'}`}>
@@ -80,7 +83,7 @@ export function Tile({ member, kind, focused, size }: Props) {
                   setPreview(true)
                 }}
               >
-                Xem trước
+                {T.stage.preview}
               </Button>
             )}
             <Button
@@ -92,7 +95,7 @@ export function Tile({ member, kind, focused, size }: Props) {
                 void changeScreenSource()
               }}
             >
-              Đổi nguồn
+              {T.stage.changeSource}
             </Button>
             <Button
               size="compact-sm"
@@ -103,15 +106,15 @@ export function Tile({ member, kind, focused, size }: Props) {
                 void stopScreenShare()
               }}
             >
-              Dừng chia sẻ
+              {T.stage.stopSharing}
             </Button>
           </div>
         </div>
       ) : (
         <div className="flex h-full items-center justify-center">
-          <Avatar
+          <UserAvatar
             name={member.username}
-            color="initials"
+            url={member.avatarUrl}
             size={Math.max(40, Math.min(96, size.height / 3))}
             className={`ring-4 ring-offset-4 ring-offset-tile transition-shadow duration-100 ${
               speaking ? 'ring-teal-500' : 'ring-transparent'
@@ -122,7 +125,7 @@ export function Tile({ member, kind, focused, size }: Props) {
 
       {stats && !small && (
         <span data-stats className={`absolute top-2 left-2 px-2 py-0.5 text-[11px] font-medium tabular-nums ${chip}`}>
-          {formatStats(stats)}
+          {formatStats(stats, T)}
         </span>
       )}
 
@@ -130,7 +133,7 @@ export function Tile({ member, kind, focused, size }: Props) {
         {isScreen && <IconScreenShare size={14} className="shrink-0" />}
         <span className="truncate text-[13px] font-medium">
           {member.username}
-          {isSelf ? ' (bạn)' : ''}
+          {isSelf ? ` (${T.common.you})` : ''}
         </span>
         {!isScreen && <MemberStatus member={member} className="text-white/80" />}
         {!isScreen && !small && <PingText ms={ping} className="text-white/80!" />}
@@ -143,7 +146,7 @@ export function Tile({ member, kind, focused, size }: Props) {
         {!isSelf && (
           <Popover position="top-end" withArrow>
             <Popover.Target>
-              <ActionIcon variant="default" size="md" aria-label="Âm lượng">
+              <ActionIcon variant="default" size="md" aria-label={T.rooms.volume}>
                 <IconVolume size={16} />
               </ActionIcon>
             </Popover.Target>
@@ -152,21 +155,26 @@ export function Tile({ member, kind, focused, size }: Props) {
             </Popover.Dropdown>
           </Popover>
         )}
-        <Tooltip label={focused ? 'Thu nhỏ' : 'Phóng to'}>
-          <ActionIcon variant="default" size="md" onClick={() => setFocus(focused ? null : key)} aria-label="Phóng to">
+        <Tooltip label={focused ? T.stage.shrink : T.stage.enlarge}>
+          <ActionIcon
+            variant="default"
+            size="md"
+            onClick={() => setFocus(focused ? null : key)}
+            aria-label={focused ? T.stage.shrink : T.stage.enlarge}
+          >
             {focused ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
           </ActionIcon>
         </Tooltip>
         {localScreen && (
-          <Tooltip label="Tắt xem trước">
-            <ActionIcon variant="default" size="md" onClick={() => setPreview(false)} aria-label="Tắt xem trước">
+          <Tooltip label={T.stage.hidePreview}>
+            <ActionIcon variant="default" size="md" onClick={() => setPreview(false)} aria-label={T.stage.hidePreview}>
               <IconEyeOff size={16} />
             </ActionIcon>
           </Tooltip>
         )}
         {track && (
-          <Tooltip label="Toàn màn hình">
-            <ActionIcon variant="default" size="md" onClick={toggleFullscreen} aria-label="Toàn màn hình">
+          <Tooltip label={T.stage.fullscreen}>
+            <ActionIcon variant="default" size="md" onClick={toggleFullscreen} aria-label={T.stage.fullscreen}>
               <IconMaximize size={16} />
             </ActionIcon>
           </Tooltip>

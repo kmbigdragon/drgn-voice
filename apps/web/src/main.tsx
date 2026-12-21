@@ -6,10 +6,8 @@ import { Notifications } from '@mantine/notifications'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
-import { bootstrapSession } from '@drgn/core/session'
+import './i18n'
 import { theme } from './theme.ts'
-
-void bootstrapSession()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -2,6 +2,7 @@ import { Button, Group, Modal, SegmentedControl, Stack, Switch, Text } from '@ma
 import { IconScreenShare } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { FrameRate, ScreenContent, ScreenResolution } from '@drgn/core/media/layers'
+import { useT } from '../../i18n'
 import { useSettings } from '../../stores/settings'
 import { openUi, useUi } from '../../stores/ui'
 import { startScreenShare } from '../../stores/voice'
@@ -27,6 +28,8 @@ export function ScreenShareModal() {
   const screen = useSettings((s) => s.screen)
   const update = useSettings((s) => s.update)
   const [starting, setStarting] = useState(false)
+  const M = useT()
+  const T = M.screenShare
   const patch = (p: Partial<typeof screen>) => update({ screen: { ...screen, ...p } })
   const close = () => openUi({ screenShare: false })
 
@@ -40,9 +43,9 @@ export function ScreenShareModal() {
   }
 
   return (
-    <Modal opened={opened} onClose={close} title="Chia sẻ màn hình" centered>
+    <Modal opened={opened} onClose={close} title={T.title} centered>
       <Stack>
-        <Field label="Độ phân giải">
+        <Field label={T.resolution}>
           <SegmentedControl
             fullWidth
             value={String(screen.resolution)}
@@ -53,7 +56,7 @@ export function ScreenShareModal() {
             ]}
           />
         </Field>
-        <Field label="Tốc độ khung hình">
+        <Field label={T.frameRate}>
           <SegmentedControl
             fullWidth
             value={String(screen.fps)}
@@ -65,35 +68,31 @@ export function ScreenShareModal() {
           />
         </Field>
         <Field
-          label="Ưu tiên"
-          description={
-            screen.content === 'motion'
-              ? 'Giữ đủ khung hình khi mạng yếu, phù hợp game và video.'
-              : 'Giữ chữ sắc nét khi mạng yếu, phù hợp code và tài liệu.'
-          }
+          label={T.priority}
+          description={screen.content === 'motion' ? T.motionHint : T.detailHint}
         >
           <SegmentedControl
             fullWidth
             value={screen.content}
             onChange={(v) => patch({ content: v as ScreenContent })}
             data={[
-              { label: 'Chuyển động mượt', value: 'motion' },
-              { label: 'Chi tiết sắc nét', value: 'detail' },
+              { label: T.motion, value: 'motion' },
+              { label: T.detail, value: 'detail' },
             ]}
           />
         </Field>
         <Switch
-          label="Chia sẻ âm thanh"
-          description="Âm thanh của tab hoặc toàn bộ máy, tùy trình duyệt hỗ trợ"
+          label={T.audio}
+          description={T.audioHint}
           checked={screen.audio}
           onChange={(e) => patch({ audio: e.currentTarget.checked })}
         />
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={close}>
-            Hủy
+            {M.common.cancel}
           </Button>
           <Button leftSection={<IconScreenShare size={16} />} loading={starting} onClick={() => void start()}>
-            Chọn màn hình
+            {T.choose}
           </Button>
         </Group>
       </Stack>

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { CameraOptions, ScreenOptions } from '@drgn/core/media/layers'
 import type { CodecChoice } from '@drgn/core/media/codecs'
+import type { Messages } from '../i18n/en'
 import type { NoiseSuppression } from '../media/microphone'
 
 export type InputMode = 'voice' | 'ptt'
@@ -66,14 +67,14 @@ export function mouseCode(button: number): string | null {
   return ({ 1: 'Mouse3', 3: 'Mouse4', 4: 'Mouse5' } as Record<number, string>)[button] ?? null
 }
 
-/** Readable name of a KeyboardEvent.code, e.g. "KeyV" -> "V". */
-export function keyLabel(code: string): string {
-  if (code.startsWith('Mouse')) return `Chuột ${code.slice(5)}`
+/**
+ * Readable name of a KeyboardEvent.code, e.g. "KeyV" -> "V". Takes the
+ * strings from useT() so a language change re-renders the label.
+ */
+export function keyLabel(code: string, m: Messages): string {
+  if (code.startsWith('Mouse')) return m.keys.mouse(code.slice(5))
   if (code.startsWith('Key')) return code.slice(3)
   if (code.startsWith('Digit')) return code.slice(5)
-  const names: Record<string, string> = {
-    Space: 'Space', Backquote: '`', CapsLock: 'Caps Lock', ShiftLeft: 'Shift trái', ShiftRight: 'Shift phải',
-    ControlLeft: 'Ctrl trái', ControlRight: 'Ctrl phải', AltLeft: 'Alt trái', AltRight: 'Alt phải',
-  }
+  const names: Record<string, string> = { Space: 'Space', Backquote: '`', CapsLock: 'Caps Lock', ...m.keys.names }
   return names[code] ?? code
 }

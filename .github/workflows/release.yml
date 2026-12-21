@@ -1,0 +1,102 @@
+# Builds the desktop installers and publishes them as a GitHub release.
+#
+# Push a tag such as v0.2.0 to release. The tag becomes the app version, and
+# the files keep fixed names (see apps/desktop/electron-builder.yml), so
+# https://github.com/<repo>/releases/latest/download/<file> always serves the
+# newest build. The home page links there.
+#
+# Needs the repository variable DRGN_SERVER (Settings > Secrets and variables >
+# Actions > Variables): the https address of the server the app opens.
+name: Release desktop app
+
+on:
+  push:
+    tags: ['v*']
+  # A manual run builds the installers as workflow artifacts without releasing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      DRGN_SERVER: ${{ vars.DRGN_SERVER }}
+      NODE_ENV: production
+      # No signing certificates yet: build unsigned instead of failing.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check configuration
+        shell: bash
+        run: |
+          if [ -z "$DRGN_SERVER" ]; then
+            echo "::error::Set the repository variable DRGN_SERVER to the server address, e.g. https://voice.example.com"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Use the tag as the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: apps/desktop
+        shell: bash
+        run: npm pkg set version="${GITHUB_REF_NAME#v}"
+
+      - name: Build
+        working-directory: apps/desktop
+        run: node scripts/build.mjs
+
+      - name: Package
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            apps/desktop/release/drgn-voice-setup.exe
+            apps/desktop/release/drgn-voice-mac-*.dmg
+            apps/desktop/release/drgn-voice-linux.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    # Only when every platform built: a release missing a file would break
+    # its "latest" download link.
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "drgn voice $GITHUB_REF_NAME" --generate-notes
+          fi

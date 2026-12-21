@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -93,12 +93,21 @@
           d="M10 46 L22 40 L30 36 L44 31 L33 28.5 L46 24 L44 20 L34 17 L31 15.6 L25 5 L27.6 14 L13 3 L21.5 15 L16 18 L7 17 L14 23 L5 28 L13 30 L5 38 L12 38 Z M28.6 20 L35.2 19.4 L31.6 22.6 Z M41 21.4 L43.6 21 L42 23 Z"
         />
       </svg>
-      <h1>Không kết nối được máy chủ</h1>
-      <p>Kiểm tra mạng của bạn. Ứng dụng tự thử lại sau <span id="count">10</span> giây.</p>
+      <h1 id="title">Cannot reach the server</h1>
+      <p><span id="hint">Check your network. The app tries again in</span> <span id="count">10</span> <span id="unit">s.</span></p>
       <p class="detail" id="detail"></p>
-      <button id="retry" type="button">Thử lại ngay</button>
+      <button id="retry" type="button">Try again now</button>
     </main>
     <script>
+      // Shown before the web app (and its language setting) is reachable, so it
+      // follows the system language.
+      if (navigator.languages.some((l) => l.toLowerCase().startsWith('vi'))) {
+        document.documentElement.lang = 'vi'
+        document.getElementById('title').textContent = 'Không kết nối được máy chủ'
+        document.getElementById('hint').textContent = 'Kiểm tra mạng của bạn. Ứng dụng tự thử lại sau'
+        document.getElementById('unit').textContent = 'giây.'
+        document.getElementById('retry').textContent = 'Thử lại ngay'
+      }
       const params = new URLSearchParams(location.search)
       const detail = [params.get('server'), params.get('detail')].filter(Boolean).join(' · ')
       document.getElementById('detail').textContent = detail

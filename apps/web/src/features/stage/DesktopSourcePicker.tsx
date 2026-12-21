@@ -2,6 +2,7 @@ import { Button, Group, Modal, ScrollArea, SegmentedControl, Switch, Text } from
 import { IconAppWindow, IconDeviceDesktop } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { desktop, type CaptureSource, type SourcePick } from '@drgn/core/desktop'
+import { useT } from '../../i18n'
 
 type Request = {
   sources: CaptureSource[]
@@ -18,6 +19,8 @@ export function DesktopSourcePicker() {
   const [kind, setKind] = useState<CaptureSource['kind']>('screen')
   const [selected, setSelected] = useState<string | null>(null)
   const [audio, setAudio] = useState(true)
+  const M = useT()
+  const T = M.screenShare
 
   useEffect(() => {
     const bridge = desktop()
@@ -50,7 +53,7 @@ export function DesktopSourcePicker() {
   const windows = (request?.sources.length ?? 0) - screens
 
   return (
-    <Modal opened={!!request} onClose={() => finish(null)} title="Chọn nội dung để chia sẻ" size="xl">
+    <Modal opened={!!request} onClose={() => finish(null)} title={T.pickerTitle} size="xl">
       <SegmentedControl
         fullWidth
         value={kind}
@@ -60,14 +63,14 @@ export function DesktopSourcePicker() {
           setSelected(request?.sources.find((s) => s.kind === next)?.id ?? null)
         }}
         data={[
-          { value: 'screen', label: `Toàn màn hình (${screens})` },
-          { value: 'window', label: `Cửa sổ (${windows})` },
+          { value: 'screen', label: T.entireScreen(screens) },
+          { value: 'window', label: T.window(windows) },
         ]}
       />
       <ScrollArea.Autosize mah="55vh" mt="md" type="auto" offsetScrollbars>
         {sources.length === 0 ? (
           <Text size="sm" c="dimmed" ta="center" py="xl">
-            Không có {kind === 'screen' ? 'màn hình' : 'cửa sổ'} nào để chia sẻ.
+            {kind === 'screen' ? T.noScreens : T.noWindows}
           </Text>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -106,16 +109,16 @@ export function DesktopSourcePicker() {
       </ScrollArea.Autosize>
       <Group justify="space-between" mt="md">
         {request?.audio ? (
-          <Switch label="Kèm âm thanh máy tính" checked={audio} onChange={(e) => setAudio(e.currentTarget.checked)} />
+          <Switch label={T.systemAudio} checked={audio} onChange={(e) => setAudio(e.currentTarget.checked)} />
         ) : (
           <span />
         )}
         <Group gap="sm">
           <Button variant="default" onClick={() => finish(null)}>
-            Hủy
+            {M.common.cancel}
           </Button>
           <Button onClick={() => share()} disabled={!selected}>
-            Chia sẻ
+            {T.share}
           </Button>
         </Group>
       </Group>

@@ -2,6 +2,8 @@ appId: app.drgn.voice
 productName: drgn voice
 executableName: drgn-voice
 copyright: drgn voice
+# Release files keep the same names in every version, so the website can link
+# to github.com/<repo>/releases/latest/download/<name> and always get the newest.
 directories:
   output: release
   buildResources: build
@@ -19,21 +21,23 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: drgn-voice-setup-${version}.${ext}
+  artifactName: drgn-voice-setup.${ext}
 mac:
-  target: dmg
+  target:
+    - target: dmg
+      arch: [arm64, x64]
   icon: build/icon-1024.png
   category: public.app-category.social-networking
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSMicrophoneUsageDescription: drgn voice dùng micro để bạn nói chuyện trong phòng.
-    NSCameraUsageDescription: drgn voice dùng camera khi bạn bật camera trong phòng.
+    NSMicrophoneUsageDescription: drgn voice uses the microphone so you can talk in voice rooms.
+    NSCameraUsageDescription: drgn voice uses the camera when you turn it on in a room.
 dmg:
-  artifactName: drgn-voice-${version}-${arch}.${ext}
+  artifactName: drgn-voice-mac-${arch}.${ext}
 linux:
   target: AppImage
   icon: build/icon-1024.png
   category: Network
-  artifactName: drgn-voice-${version}-${arch}.${ext}
+  artifactName: drgn-voice-linux.${ext}

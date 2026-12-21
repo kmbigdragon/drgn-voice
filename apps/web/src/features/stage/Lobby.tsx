@@ -1,14 +1,60 @@
-import { Avatar, Button, Tooltip } from '@mantine/core'
-import { IconArrowRight, IconLock, IconPlus, IconVolume } from '@tabler/icons-react'
+import { Avatar, Button, TextInput, Tooltip } from '@mantine/core'
+import { IconArrowRight, IconHash, IconLock, IconPlus, IconVolume } from '@tabler/icons-react'
+import { useState } from 'react'
 import { DragonMark } from '../../components/Logo'
+import { UserAvatar } from '../../components/UserAvatar'
 import type { Room } from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
+import { useT } from '../../i18n'
+import { readRoomCode } from '../../stores/route'
 import { openUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
 import { LiveBadge } from '../rooms/RoomList'
 import { requestJoin } from '../rooms/actions'
 
+/** Joins a room by its code, or by a pasted room link. */
+function JoinByCode({ disabled }: { disabled: boolean }) {
+  const T = useT()
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const code = readRoomCode(value)
+    if (!code) return setError(T.lobby.codeInvalid)
+    const room = useSession.getState().rooms.find((r) => r.code === code)
+    if (!room) return setError(T.lobby.codeNotFound)
+    setError('')
+    setValue('')
+    requestJoin(room.id)
+  }
+
+  return (
+    <form onSubmit={submit} className="flex items-start gap-2">
+      <TextInput
+        aria-label={T.rooms.code}
+        placeholder={T.lobby.codePlaceholder}
+        leftSection={<IconHash size={16} stroke={1.75} />}
+        value={value}
+        onChange={(e) => {
+          setValue(e.currentTarget.value)
+          setError('')
+        }}
+        error={error || undefined}
+        autoComplete="off"
+        spellCheck={false}
+        classNames={{ input: 'font-mono tracking-wide placeholder:font-sans placeholder:tracking-normal' }}
+        className="w-60"
+      />
+      <Button type="submit" variant="default" disabled={disabled || !value.trim()}>
+        {T.lobby.joinByCode}
+      </Button>
+    </form>
+  )
+}
+
 function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
+  const T = useT()
   const live = room.members.some((m) => m.screen)
   const shown = room.members.slice(0, 5)
   return (
@@ -28,7 +74,8 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
             {live && <LiveBadge />}
           </div>
           <div className="text-xs text-dim">
-            {room.members.length} người{room.locked ? ' · có mật khẩu' : ''}
+            <span className="font-mono">{room.code}</span> · {T.rooms.people(room.members.length)}
+            {room.locked ? ` · ${T.rooms.hasPassword}` : ''}
           </div>
         </div>
       </div>
@@ -37,7 +84,7 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
           <Avatar.Group spacing={8}>
             {shown.map((m) => (
               <Tooltip key={m.userId} label={m.username}>
-                <Avatar name={m.username} color="initials" size={28} className="border-2 border-raised" />
+                <UserAvatar name={m.username} url={m.avatarUrl} size={28} className="border-2 border-raised" />
               </Tooltip>
             ))}
             {room.members.length > shown.length && (
@@ -47,10 +94,10 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
             )}
           </Avatar.Group>
         ) : (
-          <span className="text-xs text-dim">Đang trống</span>
+          <span className="text-xs text-dim">{T.rooms.nobody}</span>
         )}
         <span className="flex items-center gap-1 text-sm font-medium text-teal-700 opacity-0 transition group-hover:opacity-100 dark:text-teal-400">
-          Vào phòng <IconArrowRight size={16} />
+          {T.rooms.join} <IconArrowRight size={16} />
         </span>
       </div>
     </button>
@@ -61,28 +108,30 @@ export function Lobby() {
   const rooms = useSession((s) => s.rooms)
   const account = useSession((s) => s.account)
   const joining = useVoice((s) => s.phase === 'joining')
+  const T = useT()
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-5xl flex-col px-6 py-8 sm:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm text-dim">Xin chào, {account?.username}</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight">Phòng thoại</h1>
+            <p className="text-sm text-dim">{T.lobby.hello(account?.username ?? '')}</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight">{T.lobby.title}</h1>
           </div>
-          <Button leftSection={<IconPlus size={16} stroke={2} />} onClick={() => openUi({ createRoom: true })}>
-            Tạo phòng
-          </Button>
+          <div className="flex flex-wrap items-start gap-2">
+            <JoinByCode disabled={joining} />
+            <Button leftSection={<IconPlus size={16} stroke={2} />} onClick={() => openUi({ createRoom: true })}>
+              {T.lobby.createRoom}
+            </Button>
+          </div>
         </div>
 
         {rooms.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
             <DragonMark size={64} className="text-teal-700/30 dark:text-teal-400/30" />
-            <h2 className="mt-5 text-lg font-semibold">Chưa có phòng nào đang mở</h2>
-            <p className="mt-1 max-w-sm text-sm text-dim">
-              Tạo một phòng, đặt mật khẩu nếu muốn, rồi rủ bạn bè vào nói chuyện và chia sẻ màn hình.
-            </p>
+            <h2 className="mt-5 text-lg font-semibold">{T.lobby.noneTitle}</h2>
+            <p className="mt-1 max-w-sm text-sm text-dim">{T.lobby.noneText}</p>
             <Button mt="lg" variant="light" leftSection={<IconPlus size={16} />} onClick={() => openUi({ createRoom: true })}>
-              Tạo phòng đầu tiên
+              {T.lobby.createFirst}
             </Button>
           </div>
         ) : (
