@@ -74,7 +74,8 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
             {live && <LiveBadge />}
           </div>
           <div className="text-xs text-dim">
-            <span className="font-mono">{room.code}</span> · {T.rooms.people(room.members.length)}
+            {room.code && <span className="font-mono">{room.code} · </span>}
+            {T.rooms.people(room.members.length)}
             {room.locked ? ` · ${T.rooms.hasPassword}` : ''}
           </div>
         </div>
