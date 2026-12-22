@@ -57,6 +57,7 @@ deb:
   artifactName: drgn-voice-linux.deb
   depends:
     - libgtk-3-0
+    - libgbm1
     - libnotify4
     - libnss3
     - libxss1
@@ -74,6 +75,7 @@ rpm:
   # packages differently but provide the same libraries.
   depends:
     - libgtk-3.so.0()(64bit)
+    - libgbm.so.1()(64bit)
     - libnotify.so.4()(64bit)
     - libnss3.so()(64bit)
     - libXss.so.1()(64bit)
@@ -89,6 +91,7 @@ pacman:
   artifactName: drgn-voice-linux.pacman
   depends:
     - gtk3
+    - mesa
     - libnotify
     - nss
     - libxss

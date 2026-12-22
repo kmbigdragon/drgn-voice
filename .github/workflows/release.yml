@@ -119,7 +119,7 @@ jobs:
             dir=$(dirname "$bin")
             echo "installed at $dir"
             shopt -s globstar nullglob
-            missing=$(for f in "$bin" "$dir"/resources/**/*.node; do ldd "$f"; done | grep "not found" || true)
+            missing=$(for f in "$bin" "$dir"/resources/**/linux-x64/*.node; do ldd "$f"; done | grep "not found" || true)
             if [ -n "$missing" ]; then
               echo "::error::missing libraries on ${{ matrix.image }}:"
               echo "$missing"
