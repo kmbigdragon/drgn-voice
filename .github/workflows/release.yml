@@ -61,6 +61,12 @@ jobs:
         working-directory: apps/desktop
         run: node scripts/build.mjs
 
+      # fpm, which electron-builder downloads, needs rpmbuild for the .rpm and
+      # bsdtar for the Arch package.
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+
       - name: Package
         working-directory: apps/desktop
         run: pnpm exec electron-builder --publish never
@@ -71,14 +77,62 @@ jobs:
           path: |
             apps/desktop/release/drgn-voice-setup.exe
             apps/desktop/release/drgn-voice-mac-*.dmg
-            apps/desktop/release/drgn-voice-linux.AppImage
+            apps/desktop/release/drgn-voice-linux.deb
+            apps/desktop/release/drgn-voice-linux.rpm
+            apps/desktop/release/drgn-voice-linux.pacman
           if-no-files-found: error
+
+  # Installs each Linux package on its distribution and checks that every
+  # library the app and its native module load is there, so a wrong
+  # dependency list fails here and not on a user's machine.
+  check-linux:
+    name: Install on ${{ matrix.image }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            install: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ./drgn-voice-linux.deb
+          - image: debian:12
+            install: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ./drgn-voice-linux.deb
+          - image: fedora:latest
+            install: dnf install -y ./drgn-voice-linux.rpm
+          - image: opensuse/tumbleweed
+            install: zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm ./drgn-voice-linux.rpm
+          - image: archlinux:latest
+            install: pacman -Syu --noconfirm && pacman -U --noconfirm ./drgn-voice-linux.pacman
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-Linux
+          path: pkg
+
+      - name: Install and check libraries
+        env:
+          INSTALL: ${{ matrix.install }}
+        run: |
+          docker run --rm -v "$PWD/pkg:/pkg" -w /pkg -e INSTALL "${{ matrix.image }}" bash -euo pipefail -c '
+            eval "$INSTALL"
+            bin=$(readlink -f "$(command -v drgn-voice)")
+            dir=$(dirname "$bin")
+            echo "installed at $dir"
+            shopt -s globstar nullglob
+            missing=$(for f in "$bin" "$dir"/resources/**/*.node; do ldd "$f"; done | grep "not found" || true)
+            if [ -n "$missing" ]; then
+              echo "::error::missing libraries on ${{ matrix.image }}:"
+              echo "$missing"
+              exit 1
+            fi
+            echo "all libraries found"
+          '
 
   release:
     name: Publish release
-    # Only when every platform built: a release missing a file would break
-    # its "latest" download link.
-    needs: build
+    # Only when every platform built and the Linux packages install: a release
+    # missing a file would break its "latest" download link.
+    needs: [build, check-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

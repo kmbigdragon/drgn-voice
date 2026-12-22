@@ -5,8 +5,10 @@ import {
   IconAppWindow,
   IconArrowRight,
   IconBrandApple,
+  IconBrandDebian,
+  IconBrandFedora,
   IconBrandGithub,
-  IconBrandUbuntu,
+  IconBrandLinux,
   IconBrandWindows,
   IconBrowser,
   IconCamera,
@@ -51,7 +53,9 @@ const platformIcon: Record<Platform, ReactNode> = {
   windows: <IconBrandWindows size={18} stroke={1.75} />,
   macArm: <IconBrandApple size={18} stroke={1.75} />,
   macIntel: <IconBrandApple size={18} stroke={1.75} />,
-  linux: <IconBrandUbuntu size={18} stroke={1.75} />,
+  deb: <IconBrandDebian size={18} stroke={1.75} />,
+  rpm: <IconBrandFedora size={18} stroke={1.75} />,
+  arch: <IconBrandLinux size={18} stroke={1.75} />,
 };
 
 const featureIcons = [
@@ -63,7 +67,14 @@ const featureIcons = [
   <IconHash key="code" size={20} stroke={1.75} />,
 ];
 
-const platforms: Platform[] = ["windows", "macArm", "macIntel", "linux"];
+const platforms: Platform[] = [
+  "windows",
+  "macArm",
+  "macIntel",
+  "deb",
+  "rpm",
+  "arch",
+];
 const YEAR = new Date().getFullYear();
 
 const reducedMotion = () =>

@@ -4,7 +4,7 @@ Voice rooms with push-to-talk, AI noise suppression, camera, and screen sharing 
 
 The backend lives in a separate repository: [drgn-voice-api](https://github.com/kmbigdragon/drgn-voice-api).
 
-**Download the desktop app:** [Windows](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-setup.exe) · [macOS (Apple silicon)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-mac-arm64.dmg) · [macOS (Intel)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-mac-x64.dmg) · [Linux (AppImage)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-linux.AppImage) · [all releases](https://github.com/kmbigdragon/drgn-voice/releases)
+**Download the desktop app:** [Windows](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-setup.exe) · [macOS (Apple silicon)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-mac-arm64.dmg) · [macOS (Intel)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-mac-x64.dmg) · Linux: [Debian/Ubuntu (.deb)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-linux.deb), [Fedora/openSUSE (.rpm)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-linux.rpm), [Arch (pacman)](https://github.com/kmbigdragon/drgn-voice/releases/latest/download/drgn-voice-linux.pacman) · [all releases](https://github.com/kmbigdragon/drgn-voice/releases)
 
 ## Features
 
@@ -60,7 +60,7 @@ Use the same address people open in a browser. A `DRGN_SERVER` environment varia
 ```sh
 pnpm dev               # web on :5173
 pnpm dev:desktop       # Electron pointed at :5173 (override with DRGN_URL, unpackaged builds only)
-pnpm build:desktop     # installers in apps/desktop/release (Windows: NSIS, macOS: dmg, Linux: AppImage)
+pnpm build:desktop     # installers in apps/desktop/release (Windows: NSIS, macOS: dmg, Linux: deb, rpm and pacman)
 ```
 
 Electron shares cookies, the WebSocket and WebRTC with the web app because it opens the server's own page. What the desktop app adds:
@@ -79,7 +79,9 @@ Pushing a tag such as `v0.2.0` runs [`.github/workflows/release.yml`](.github/wo
 
 Before the first release, set the repository variable `DRGN_SERVER` (Settings → Secrets and variables → Actions → Variables) to the server's https address.
 
-Release files keep the same names in every version (`drgn-voice-setup.exe`, `drgn-voice-mac-arm64.dmg`, `drgn-voice-mac-x64.dmg`, `drgn-voice-linux.AppImage`). GitHub serves `https://github.com/<repo>/releases/latest/download/<file>` from the newest release, so the home page and the links above always point at the latest build without any change. The release is published only when all three platforms built, so no "latest" link ever breaks.
+Release files keep the same names in every version (`drgn-voice-setup.exe`, `drgn-voice-mac-arm64.dmg`, `drgn-voice-mac-x64.dmg`, `drgn-voice-linux.deb`, `drgn-voice-linux.rpm`, `drgn-voice-linux.pacman`). GitHub serves `https://github.com/<repo>/releases/latest/download/<file>` from the newest release, so the home page and the links above always point at the latest build without any change. The release is published only when all three platforms built and each Linux package installed cleanly in a container of its distribution (Ubuntu, Debian, Fedora, openSUSE, Arch), so no "latest" link ever breaks.
+
+On Linux: `sudo apt install ./drgn-voice-linux.deb`, `sudo dnf install ./drgn-voice-linux.rpm` (or `zypper install`), or `sudo pacman -U drgn-voice-linux.pacman`.
 
 To point the home page at a fork, build the web app with `VITE_RELEASES_REPO=owner/name` (and `VITE_API_REPO` for the server repository link).
 

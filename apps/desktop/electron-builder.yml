@@ -36,8 +36,66 @@ mac:
     NSCameraUsageDescription: drgn voice uses the camera when you turn it on in a room.
 dmg:
   artifactName: drgn-voice-mac-${arch}.${ext}
+# One package per distribution family: .deb (Debian, Ubuntu, Mint), .rpm
+# (Fedora, RHEL, openSUSE) and .pacman (Arch, Manjaro; install with pacman -U).
+# The release workflow installs each one in a container of its distribution.
+#
+# Dependencies are listed by hand. Electron bundles ffmpeg, re2 and the rest,
+# and electron-builder's pacman defaults name packages Arch no longer ships
+# (http-parser). libXt and libXtst are for uiohook-napi (global shortcuts).
+# The package is named drgn-voice because the product name has a space.
 linux:
-  target: AppImage
+  target: [deb, rpm, pacman]
   icon: build/icon-1024.png
   category: Network
-  artifactName: drgn-voice-linux.${ext}
+  synopsis: Voice rooms with 2K 60 FPS screen sharing
+  description: Desktop app for drgn voice, voice rooms with high quality screen sharing.
+  maintainer: drgn voice <kmbigdragon@users.noreply.github.com>
+  vendor: drgn voice
+deb:
+  packageName: drgn-voice
+  artifactName: drgn-voice-linux.deb
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - libxt6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2 | libasound2t64
+rpm:
+  packageName: drgn-voice
+  artifactName: drgn-voice-linux.rpm
+  # Library sonames rather than package names: Fedora and openSUSE name the
+  # packages differently but provide the same libraries.
+  depends:
+    - libgtk-3.so.0()(64bit)
+    - libnotify.so.4()(64bit)
+    - libnss3.so()(64bit)
+    - libXss.so.1()(64bit)
+    - libXtst.so.6()(64bit)
+    - libXt.so.6()(64bit)
+    - libatspi.so.0()(64bit)
+    - libuuid.so.1()(64bit)
+    - libsecret-1.so.0()(64bit)
+    - libasound.so.2()(64bit)
+    - xdg-utils
+pacman:
+  packageName: drgn-voice
+  artifactName: drgn-voice-linux.pacman
+  depends:
+    - gtk3
+    - libnotify
+    - nss
+    - libxss
+    - libxtst
+    - libxt
+    - xdg-utils
+    - at-spi2-core
+    - util-linux-libs
+    - libsecret
+    - alsa-lib

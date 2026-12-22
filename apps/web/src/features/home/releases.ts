@@ -15,13 +15,15 @@ export const API_REPO: string = import.meta.env.VITE_API_REPO || 'kmbigdragon/dr
 export const repoUrl = (repo: string) => `https://github.com/${repo}`
 export const releasesUrl = `${repoUrl(REPO)}/releases`
 
-export type Platform = 'windows' | 'macArm' | 'macIntel' | 'linux'
+export type Platform = 'windows' | 'macArm' | 'macIntel' | 'deb' | 'rpm' | 'arch'
 
 export const assets: Record<Platform, string> = {
   windows: 'drgn-voice-setup.exe',
   macArm: 'drgn-voice-mac-arm64.dmg',
   macIntel: 'drgn-voice-mac-x64.dmg',
-  linux: 'drgn-voice-linux.AppImage',
+  deb: 'drgn-voice-linux.deb',
+  rpm: 'drgn-voice-linux.rpm',
+  arch: 'drgn-voice-linux.pacman',
 }
 
 export const downloadUrl = (platform: Platform) => `${releasesUrl}/latest/download/${assets[platform]}`
@@ -29,7 +31,9 @@ export const downloadUrl = (platform: Platform) => `${releasesUrl}/latest/downlo
 /**
  * The visitor's desktop platform, or null on phones and unknown systems.
  * Browsers do not reveal a Mac's processor reliably; Apple silicon is the
- * default, Intel is one click away.
+ * default, Intel is one click away. On Linux the distribution shows only in
+ * some user agents (Firefox on Ubuntu or Fedora, for example); Debian and
+ * Ubuntu packages are the default.
  */
 export function detectPlatform(): Platform | null {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } }
@@ -38,8 +42,14 @@ export function detectPlatform(): Platform | null {
   if (/android|iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase())) return null
   if (hint.includes('win')) return 'windows'
   if (hint.includes('mac')) return 'macArm'
-  if (hint.includes('linux') || hint.includes('x11')) return 'linux'
+  if (hint.includes('linux') || hint.includes('x11')) return linuxFamily(navigator.userAgent.toLowerCase())
   return null
+}
+
+function linuxFamily(agent: string): Platform {
+  if (/fedora|red ?hat|centos|rocky|alma|suse/.test(agent)) return 'rpm'
+  if (/\b(arch|manjaro|endeavouros)\b/.test(agent)) return 'arch'
+  return 'deb'
 }
 
 export type LatestRelease = { state: 'loading' } | { state: 'ready'; version: string; url: string } | { state: 'none' }
