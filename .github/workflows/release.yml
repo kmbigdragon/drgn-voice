@@ -1,13 +1,24 @@
-# Builds the desktop installers and publishes them as a GitHub release.
+# Builds the desktop installers and the Android app and publishes them as a
+# GitHub release.
 #
 # Push a tag such as v0.2.0 to release. The tag becomes the app version, and
 # the files keep fixed names (see apps/desktop/electron-builder.yml), so
 # https://github.com/<repo>/releases/latest/download/<file> always serves the
-# newest build. The home page links there.
+# newest build. The home page links there, and installed apps find updates
+# through the latest*.yml files.
 #
 # Needs the repository variable DRGN_SERVER (Settings > Secrets and variables >
 # Actions > Variables): the https address of the server the app opens.
-name: Release desktop app
+#
+# Optional secrets sign the app. Without them Windows and macOS warn before the
+# first start, and the macOS app cannot update itself, only say that it could:
+#   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD   code signing certificate (.pfx, base64)
+#   MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD   "Developer ID Application" (.p12, base64)
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID   for notarization
+#
+# The Android app is only built with a key to sign it, see apps/mobile/README.md:
+#   ANDROID_KEYSTORE (base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+name: Release apps
 
 on:
   push:
@@ -29,7 +40,7 @@ jobs:
     env:
       DRGN_SERVER: ${{ vars.DRGN_SERVER }}
       NODE_ENV: production
-      # No signing certificates yet: build unsigned instead of failing.
+      # Without a certificate, build unsigned instead of failing.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Check configuration
@@ -57,6 +68,34 @@ jobs:
         shell: bash
         run: npm pkg set version="${GITHUB_REF_NAME#v}"
 
+      # Empty variables would count as a broken certificate, so only secrets
+      # that exist are passed on.
+      - name: Set up signing
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || secrets.WIN_CSC_LINK }}
+          PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || secrets.WIN_CSC_KEY_PASSWORD }}
+          ID: ${{ secrets.APPLE_ID }}
+          ID_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pass() {
+            if [ -n "$2" ]; then printf '%s<<END_OF_VALUE\n%s\nEND_OF_VALUE\n' "$1" "$2" >> "$GITHUB_ENV"; fi
+          }
+          if [ -z "$LINK" ]; then
+            echo "::notice::No signing certificate for $RUNNER_OS, building unsigned."
+            exit 0
+          fi
+          pass CSC_LINK "$LINK"
+          pass CSC_KEY_PASSWORD "$PASSWORD"
+          pass DRGN_SIGNED true
+          if [ "$RUNNER_OS" = macOS ]; then
+            pass APPLE_ID "$ID"
+            pass APPLE_APP_SPECIFIC_PASSWORD "$ID_PASSWORD"
+            pass APPLE_TEAM_ID "$TEAM"
+          fi
+
       - name: Build
         working-directory: apps/desktop
         run: node scripts/build.mjs
@@ -75,11 +114,72 @@ jobs:
         with:
           name: desktop-${{ runner.os }}
           path: |
+            apps/desktop/release/latest*.yml
             apps/desktop/release/drgn-voice-setup.exe
+            apps/desktop/release/drgn-voice-setup.exe.blockmap
             apps/desktop/release/drgn-voice-mac-*.dmg
+            apps/desktop/release/drgn-voice-mac-*.zip
+            apps/desktop/release/drgn-voice-mac-*.zip.blockmap
             apps/desktop/release/drgn-voice-linux.deb
             apps/desktop/release/drgn-voice-linux.rpm
             apps/desktop/release/drgn-voice-linux.pacman
+          if-no-files-found: error
+
+  android:
+    name: Build (Android)
+    runs-on: ubuntu-latest
+    env:
+      EXPO_NO_TELEMETRY: 1
+      EXPO_PUBLIC_DRGN_SERVER: ${{ vars.DRGN_SERVER }}
+      # Conditions cannot look at secrets themselves.
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' }}
+    steps:
+      # Phones only install an update signed with the key of the first install,
+      # so an app signed with a makeshift key would be a dead end.
+      - if: env.HAS_KEY != 'true'
+        run: echo "::notice::No ANDROID_KEYSTORE secret, skipping the Android app."
+
+      - uses: actions/checkout@v5
+        if: env.HAS_KEY == 'true'
+      - uses: pnpm/action-setup@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v5
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Build
+        if: env.HAS_KEY == 'true'
+        working-directory: apps/mobile
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          pnpm install --frozen-lockfile
+          case "$GITHUB_REF" in refs/tags/v*) npm pkg set version="${GITHUB_REF_NAME#v}" ;; esac
+          pnpm exec expo prebuild --platform android --no-install
+          printf %s "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          cd android
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+          mv app/build/outputs/apk/release/app-release.apk drgn-voice.apk
+
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: android
+          path: apps/mobile/android/drgn-voice.apk
           if-no-files-found: error
 
   # Installs each Linux package on its distribution and checks that every
@@ -132,7 +232,7 @@ jobs:
     name: Publish release
     # Only when every platform built and the Linux packages install: a release
     # missing a file would break its "latest" download link.
-    needs: [build, check-linux]
+    needs: [build, check-linux, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
