@@ -1,13 +1,25 @@
 import { ActionIcon, Button, Popover, Tooltip } from '@mantine/core'
-import { IconArrowsMaximize, IconArrowsMinimize, IconEyeOff, IconMaximize, IconScreenShare, IconVolume } from '@tabler/icons-react'
-import { useRef, type MouseEvent } from 'react'
+import {
+  IconAdjustmentsHorizontal,
+  IconArrowsMaximize,
+  IconArrowsMinimize,
+  IconExternalLink,
+  IconEyeOff,
+  IconMaximize,
+  IconPictureInPicture,
+  IconPlayerPlay,
+  IconScreenShare,
+} from '@tabler/icons-react'
+import { useRef, type MouseEvent, type ReactNode } from 'react'
 import { PingText } from '../../components/PingText'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useT } from '../../i18n'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
 import { useSettings } from '../../stores/settings'
-import { changeScreenSource, setFocus, stopScreenShare, useSelfId, useVoice } from '../../stores/voice'
-import { MemberStatus, VolumeControl } from '../rooms/RoomList'
+import { changeScreenSource, setFocus, stopScreenShare, useCurrentRoom, useSelfId, useVoice, useWatching, watch } from '../../stores/voice'
+import { MemberControls } from '../rooms/MemberControls'
+import { MemberStatus, OwnerBadge } from '../rooms/RoomList'
+import { closePopOut, popOut, usePopOuts } from './popout'
 import { formatStats, useVideoStats } from './useVideoStats'
 import { tileKey, useViewReport, type TileKind } from './views'
 import { VideoView } from './VideoView'
@@ -20,6 +32,40 @@ type Props = {
 }
 
 const chip = 'rounded-lg bg-black/55 text-white backdrop-blur-sm'
+
+/** Runs a button inside the tile without the tile's own click, which enlarges it. */
+const only = (action: () => void) => (e: MouseEvent) => {
+  e.stopPropagation()
+  action()
+}
+
+function TileAction({ label, onClick, children }: { label: string; onClick: (e: MouseEvent) => void; children: ReactNode }) {
+  return (
+    <Tooltip label={label}>
+      <ActionIcon variant="default" size="md" onClick={onClick} aria-label={label}>
+        {children}
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+
+/** Stands in for a video that is not playing in this tile. */
+function Placeholder({ small, text, hint, children }: { small: boolean; text: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
+      {!small && (
+        <>
+          <span className="flex size-12 items-center justify-center rounded-xl bg-white/10">
+            <IconScreenShare size={26} stroke={1.5} />
+          </span>
+          <p className="font-semibold">{text}</p>
+          {hint && <p className="max-w-xs text-xs text-white/60">{hint}</p>}
+        </>
+      )}
+      <div className={`flex flex-wrap justify-center gap-2 ${small ? '' : 'mt-1'}`}>{children}</div>
+    </div>
+  )
+}
 
 export function Tile({ member, kind, focused, size }: Props) {
   const ref = useRef<HTMLDivElement>(null)
@@ -34,20 +80,31 @@ export function Tile({ member, kind, focused, size }: Props) {
   const setPreview = (on: boolean) => useSettings.getState().update({ screenPreview: on })
   const localScreen = useVoice((s) => (isSelf && isScreen && preview ? s.screen?.getVideoTracks()[0] : undefined))
 
-  const active = kind === Source.CAMERA ? member.camera : member.screen
-  const remoteTrack = !isSelf && active ? receiver?.track : undefined
+  const key = tileKey(member.userId, kind)
+  const owner = useCurrentRoom()?.ownerId === member.userId
+  const watching = useWatching(member.userId)
+  const active = kind === Source.CAMERA ? member.camera : member.screen && watching
+  const poppedOut = usePopOuts((s) => key in s.windows)
+  const remoteTrack = !isSelf && active && !poppedOut ? receiver?.track : undefined
   const track = localCamera ?? localScreen ?? remoteTrack
-  useViewReport(ref, member.userId, kind, focused, !isSelf && active)
+  useViewReport(ref, member.userId, kind, focused, !isSelf && active && !poppedOut)
 
   const screenSender = useVoice((s) => s.screenSender)
-  const stats = useVideoStats(isSelf ? (isScreen ? (screenSender ?? undefined) : undefined) : receiver, isScreen && active)
-  const key = tileKey(member.userId, kind)
+  const stats = useVideoStats(
+    isSelf ? (isScreen ? (screenSender ?? undefined) : undefined) : receiver,
+    isScreen && (isSelf ? member.screen : active && !poppedOut),
+  )
   const small = size.height < 150
 
   const toggleFullscreen = (e: MouseEvent) => {
     e.stopPropagation()
     if (document.fullscreenElement) void document.exitFullscreen()
     else void ref.current?.requestFullscreen()
+  }
+
+  const togglePictureInPicture = () => {
+    if (document.pictureInPictureElement) void document.exitPictureInPicture()
+    else void ref.current?.querySelector('video')?.requestPictureInPicture().catch(() => {})
   }
 
   return (
@@ -62,54 +119,35 @@ export function Tile({ member, kind, focused, size }: Props) {
       {track ? (
         <VideoView track={track} mirror={!!localCamera} fit={isScreen ? 'contain' : 'cover'} />
       ) : isSelf && isScreen ? (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-white/10">
-            <IconScreenShare size={26} stroke={1.5} />
-          </span>
+        <Placeholder small={small} text={T.stage.sharingTitle} hint={T.stage.previewOff}>
           {!small && (
-            <>
-              <p className="font-semibold">{T.stage.sharingTitle}</p>
-              <p className="max-w-xs text-xs text-white/60">{T.stage.previewOff}</p>
-            </>
+            <Button size="compact-sm" variant="white" color="dark" onClick={only(() => setPreview(true))}>
+              {T.stage.preview}
+            </Button>
           )}
-          <div className={`flex flex-wrap justify-center gap-2 ${small ? '' : 'mt-1'}`}>
-            {!small && (
-              <Button
-                size="compact-sm"
-                variant="white"
-                color="dark"
-                onClick={(e: MouseEvent) => {
-                  e.stopPropagation()
-                  setPreview(true)
-                }}
-              >
-                {T.stage.preview}
-              </Button>
-            )}
-            <Button
-              size="compact-sm"
-              variant="white"
-              color="dark"
-              onClick={(e: MouseEvent) => {
-                e.stopPropagation()
-                void changeScreenSource()
-              }}
-            >
-              {T.stage.changeSource}
-            </Button>
-            <Button
-              size="compact-sm"
-              variant="light"
-              color="red"
-              onClick={(e: MouseEvent) => {
-                e.stopPropagation()
-                void stopScreenShare()
-              }}
-            >
-              {T.stage.stopSharing}
-            </Button>
-          </div>
-        </div>
+          <Button size="compact-sm" variant="white" color="dark" onClick={only(() => void changeScreenSource())}>
+            {T.stage.changeSource}
+          </Button>
+          <Button size="compact-sm" variant="light" color="red" onClick={only(() => void stopScreenShare())}>
+            {T.stage.stopSharing}
+          </Button>
+        </Placeholder>
+      ) : poppedOut ? (
+        <Placeholder small={small} text={T.stage.poppedOut}>
+          <Button size="compact-sm" variant="white" color="dark" onClick={only(() => closePopOut(key))}>
+            {T.stage.popIn}
+          </Button>
+        </Placeholder>
+      ) : isScreen && !watching ? (
+        <Placeholder small={small} text={T.stage.streaming(member.username)}>
+          <Button
+            size={small ? 'compact-sm' : 'sm'}
+            leftSection={<IconPlayerPlay size={16} />}
+            onClick={only(() => watch(member.userId, true))}
+          >
+            {T.stage.watch}
+          </Button>
+        </Placeholder>
       ) : (
         <div className="flex h-full items-center justify-center">
           <UserAvatar
@@ -135,6 +173,7 @@ export function Tile({ member, kind, focused, size }: Props) {
           {member.username}
           {isSelf ? ` (${T.common.you})` : ''}
         </span>
+        {!isScreen && owner && <OwnerBadge />}
         {!isScreen && <MemberStatus member={member} className="text-white/80" />}
         {!isScreen && !small && <PingText ms={ping} className="text-white/80!" />}
       </div>
@@ -146,38 +185,42 @@ export function Tile({ member, kind, focused, size }: Props) {
         {!isSelf && (
           <Popover position="top-end" withArrow>
             <Popover.Target>
-              <ActionIcon variant="default" size="md" aria-label={T.rooms.volume}>
-                <IconVolume size={16} />
+              <ActionIcon variant="default" size="md" aria-label={T.stage.manage}>
+                <IconAdjustmentsHorizontal size={16} />
               </ActionIcon>
             </Popover.Target>
             <Popover.Dropdown>
-              <VolumeControl userId={member.userId} />
+              <MemberControls member={member} />
             </Popover.Dropdown>
           </Popover>
         )}
-        <Tooltip label={focused ? T.stage.shrink : T.stage.enlarge}>
-          <ActionIcon
-            variant="default"
-            size="md"
-            onClick={() => setFocus(focused ? null : key)}
-            aria-label={focused ? T.stage.shrink : T.stage.enlarge}
-          >
-            {focused ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
-          </ActionIcon>
-        </Tooltip>
+        <TileAction label={focused ? T.stage.shrink : T.stage.enlarge} onClick={() => setFocus(focused ? null : key)}>
+          {focused ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
+        </TileAction>
         {localScreen && (
-          <Tooltip label={T.stage.hidePreview}>
-            <ActionIcon variant="default" size="md" onClick={() => setPreview(false)} aria-label={T.stage.hidePreview}>
-              <IconEyeOff size={16} />
-            </ActionIcon>
-          </Tooltip>
+          <TileAction label={T.stage.hidePreview} onClick={() => setPreview(false)}>
+            <IconEyeOff size={16} />
+          </TileAction>
+        )}
+        {remoteTrack && isScreen && (
+          <TileAction label={T.stage.stopWatching} onClick={() => watch(member.userId, false)}>
+            <IconEyeOff size={16} />
+          </TileAction>
+        )}
+        {remoteTrack && !small && document.pictureInPictureEnabled && (
+          <TileAction label={T.stage.pictureInPicture} onClick={togglePictureInPicture}>
+            <IconPictureInPicture size={16} />
+          </TileAction>
+        )}
+        {remoteTrack && (
+          <TileAction label={T.stage.popOut} onClick={() => popOut(key, `${member.username} · drgn voice`)}>
+            <IconExternalLink size={16} />
+          </TileAction>
         )}
         {track && (
-          <Tooltip label={T.stage.fullscreen}>
-            <ActionIcon variant="default" size="md" onClick={toggleFullscreen} aria-label={T.stage.fullscreen}>
-              <IconMaximize size={16} />
-            </ActionIcon>
-          </Tooltip>
+          <TileAction label={T.stage.fullscreen} onClick={toggleFullscreen}>
+            <IconMaximize size={16} />
+          </TileAction>
         )}
       </div>
     </div>

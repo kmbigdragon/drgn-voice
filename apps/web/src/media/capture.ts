@@ -1,6 +1,10 @@
 // Camera and screen capture in the browser. Encoding plans live in core.
 
 import type { CameraOptions, ScreenOptions } from '@drgn/core/media/layers'
+import { BackgroundCamera, type Background } from './background'
+import { captureNatively } from './native-capture'
+
+type Size = { width: number; height: number }
 
 /**
  * Whether a shared audio track is free of this app's own sound. Tab audio is
@@ -15,18 +19,21 @@ function excludesOwnAudio(audio: MediaStreamTrack, video: MediaStreamTrack): boo
 
 export type ScreenCapture = {
   stream: MediaStream
+  /** Of the picture, where the track itself cannot tell. */
+  size?: Size
   /** System audio was offered but dropped, because it would include the call itself. */
   audioDropped: boolean
 }
 
-export async function captureScreen(options: ScreenOptions): Promise<ScreenCapture> {
+export async function captureScreen(options: ScreenOptions, native: boolean): Promise<ScreenCapture> {
   const height = options.resolution
+  const limit = { width: Math.round((height * 16) / 9), height, fps: options.fps }
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: {
       // Upper bounds only: the browser scales on the GPU before encoding,
       // and smaller sources keep their native size.
-      width: { max: Math.round((height * 16) / 9) },
-      height: { max: height },
+      width: { max: limit.width },
+      height: { max: limit.height },
       frameRate: { ideal: options.fps, max: options.fps },
     },
     audio: options.audio
@@ -56,14 +63,28 @@ export async function captureScreen(options: ScreenOptions): Promise<ScreenCaptu
     audio.stop()
     audioDropped = true
   }
+  // The picker and the audio stay the browser's; only the picture is swapped.
+  const better = native ? await captureNatively(limit) : null
+  if (better) {
+    stream.removeTrack(video)
+    video.stop()
+    stream.addTrack(better.track)
+  }
   // "motion" keeps 60 fps and lowers resolution under pressure; "detail"
   // keeps text crisp and lowers the frame rate instead.
-  video.contentHint = options.content
+  stream.getVideoTracks()[0].contentHint = options.content
   for (const track of stream.getAudioTracks()) track.contentHint = 'music'
-  return { stream, audioDropped }
+  return { stream, size: better?.size, audioDropped }
 }
 
-export async function captureCamera(options: CameraOptions): Promise<MediaStream> {
+export type CameraCapture = {
+  stream: MediaStream
+  size?: Size
+  /** Turns the camera off. */
+  stop: () => void
+}
+
+export async function captureCamera(options: CameraOptions, background: Background): Promise<CameraCapture> {
   const height = options.resolution
   const video: MediaTrackConstraints = {
     width: { ideal: Math.round((height * 16) / 9) },
@@ -79,6 +100,20 @@ export async function captureCamera(options: CameraOptions): Promise<MediaStream
     if (!options.deviceId || (error as DOMException).name !== 'OverconstrainedError') throw error
     stream = await navigator.mediaDevices.getUserMedia({ video })
   }
-  stream.getVideoTracks()[0].contentHint = 'motion'
-  return stream
+  const [camera] = stream.getVideoTracks()
+  camera.contentHint = 'motion'
+  if (background === 'none') return { stream, stop: () => camera.stop() }
+  try {
+    const { width = 0, height = 0 } = camera.getSettings()
+    const changed = await BackgroundCamera.open(camera, background)
+    return {
+      stream: new MediaStream([changed.track]),
+      size: width && height ? { width, height } : undefined,
+      stop: () => changed.close(),
+    }
+  } catch (error) {
+    // Never the plain picture instead: whoever hides their room means it.
+    camera.stop()
+    throw error
+  }
 }

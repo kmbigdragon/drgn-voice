@@ -3,7 +3,6 @@ import {
   Button,
   FileButton,
   Group,
-  Kbd,
   Modal,
   Progress,
   SegmentedControl,
@@ -14,34 +13,43 @@ import {
   Tabs,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconDeviceDesktop, IconLink, IconMicrophone, IconPhotoUp, IconTrash, IconUser, IconVideo } from '@tabler/icons-react'
+import {
+  IconDeviceDesktop,
+  IconKeyboard,
+  IconLink,
+  IconMicrophone,
+  IconPhoto,
+  IconPhotoUp,
+  IconShieldLock,
+  IconTrash,
+  IconUser,
+  IconVideo,
+} from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { desktop } from '@drgn/core/desktop'
 import type { CameraOptions } from '@drgn/core/media/layers'
 import type { CodecChoice } from '@drgn/core/media/codecs'
+import { canChangeBackground, type Background } from '../../media/background'
+import { hasBackgroundImage, saveBackgroundImage } from '../../media/background/image'
+import { loadDeepFilter, type LoadedDeepFilter } from '../../media/deep-filter'
 import type { NoiseSuppression } from '../../media/microphone'
+import { hasNativeCapture } from '../../media/native-capture'
 import { useSession } from '@drgn/core/session'
 import { UserAvatar } from '../../components/UserAvatar'
 import { locales, setLocale, t, useLocale, useT, type Locale } from '../../i18n'
 import { describeError } from '../../i18n/errors'
-import { keyLabel, mouseCode, useSettings, type InputMode } from '../../stores/settings'
+import { useSettings, type InputMode } from '../../stores/settings'
 import { openUi, useUi } from '../../stores/ui'
 import { changeUsername, setAvatar, startCamera, startMicTest, stopCamera, useSelfId, useVoice } from '../../stores/voice'
 import { MAX_FILE_BYTES, probeImage, squareAvatar } from './avatarImage'
+import { KeyCapture } from './KeyCapture'
+import { Section } from './Section'
+import { SecurityTab } from './SecurityTab'
+import { ShortcutsTab } from './ShortcutsTab'
 import { useDevices } from './useDevices'
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Stack gap="sm">
-      <Title order={5}>{title}</Title>
-      {children}
-    </Stack>
-  )
-}
 
 /** Profile picture: an upload, a link to an image anywhere on https, or none. */
 function AvatarSection() {
@@ -227,7 +235,6 @@ function AccountTab() {
             </Button>
           </Group>
         </form>
-        {account?.email && <TextInput label={T.email} value={account.email} readOnly />}
       </Section>
       <LanguageSection />
       <Section title={T.session}>
@@ -313,49 +320,6 @@ function MicMeter() {
   )
 }
 
-function KeyCapture() {
-  const pttKey = useSettings((s) => s.pttKey)
-  const update = useSettings((s) => s.update)
-  const [capturing, setCapturing] = useState(false)
-  const M = useT()
-
-  useEffect(() => {
-    if (!capturing) return
-    document.body.dataset.capturingKey = '1'
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.code !== 'Escape') update({ pttKey: e.code })
-      setCapturing(false)
-    }
-    const onMouse = (e: MouseEvent) => {
-      const code = mouseCode(e.button)
-      if (!code) return
-      e.preventDefault()
-      e.stopPropagation()
-      update({ pttKey: code })
-      setCapturing(false)
-    }
-    window.addEventListener('keydown', onKey, { capture: true })
-    window.addEventListener('mousedown', onMouse, { capture: true })
-    return () => {
-      delete document.body.dataset.capturingKey
-      window.removeEventListener('keydown', onKey, { capture: true })
-      window.removeEventListener('mousedown', onMouse, { capture: true })
-    }
-  }, [capturing, update])
-
-  return (
-    <Group gap="sm">
-      <Text size="sm">{M.settings.pttKey}</Text>
-      <Kbd>{capturing ? '…' : keyLabel(pttKey, M)}</Kbd>
-      <Button size="xs" variant="default" onClick={() => setCapturing(true)}>
-        {capturing ? M.settings.pressKey : M.settings.changeKey}
-      </Button>
-    </Group>
-  )
-}
-
 function VoiceTab() {
   const s = useSettings()
   const inputs = useDevices('audioinput')
@@ -390,7 +354,7 @@ function VoiceTab() {
         />
         {s.inputMode === 'ptt' && (
           <Stack gap={4}>
-            <KeyCapture />
+            <KeyCapture label={T.pttKey} value={s.pttKey} onChange={(pttKey) => s.update({ pttKey })} />
             <Text size="xs" c="dimmed">
               {desktop() ? T.pttGlobal : T.pttFocused}
             </Text>
@@ -409,18 +373,94 @@ function VoiceTab() {
             onChange={(v) => s.update({ noiseSuppression: v as NoiseSuppression })}
             data={[
               { label: T.noiseAi, value: 'rnnoise' },
+              { label: T.noiseDeep, value: 'deepfilter' },
               { label: T.noiseBrowser, value: 'browser' },
               { label: T.off, value: 'off' },
             ]}
           />
           <Text size="xs" c="dimmed">
-            {T.noiseHint}
+            {s.noiseSuppression === 'deepfilter' ? <DeepFilterHint /> : T.noiseHint}
           </Text>
         </Stack>
         <Switch label={T.echo} checked={s.echoCancellation} onChange={(e) => s.update({ echoCancellation: e.currentTarget.checked })} />
         <Switch label={T.agc} checked={s.autoGainControl} onChange={(e) => s.update({ autoGainControl: e.currentTarget.checked })} />
       </Section>
+
+      <Section title={T.sounds}>
+        <Switch label={T.soundsLabel} checked={s.sounds} onChange={(e) => s.update({ sounds: e.currentTarget.checked })} />
+      </Section>
     </Stack>
+  )
+}
+
+/** What DeepFilterNet costs on this computer, measured when it is loaded. */
+function DeepFilterHint() {
+  const [loaded, setLoaded] = useState<LoadedDeepFilter | null>(null)
+  const [failed, setFailed] = useState(false)
+  const T = useT().settings
+
+  useEffect(() => {
+    loadDeepFilter().then(setLoaded, () => setFailed(true))
+  }, [])
+
+  if (failed) return T.noiseDeepFailed
+  return loaded && !loaded.filter ? T.noiseDeepSlow : T.noiseDeepHint(loaded?.percent ?? 0)
+}
+
+function BackgroundSection({ restartCamera }: { restartCamera: () => void }) {
+  const background = useSettings((s) => s.background)
+  const update = useSettings((s) => s.update)
+  const [stored, setStored] = useState(true)
+  const [error, setError] = useState('')
+  const M = useT()
+  const T = M.settings
+  const supported = canChangeBackground()
+
+  useEffect(() => {
+    void hasBackgroundImage().then(setStored, () => setStored(false))
+  }, [])
+
+  const choose = (next: Background) => {
+    update({ background: next })
+    restartCamera()
+  }
+  const pick = async (file: File | null) => {
+    if (!file) return
+    setError('')
+    try {
+      await saveBackgroundImage(file)
+      setStored(true)
+      choose('image')
+    } catch {
+      setError(M.avatar.notImage)
+    }
+  }
+
+  return (
+    <Section title={T.background}>
+      <SegmentedControl
+        value={background}
+        onChange={(v) => choose(v as Background)}
+        disabled={!supported}
+        data={[
+          { label: T.backgroundNone, value: 'none' },
+          { label: T.backgroundBlur, value: 'blur' },
+          { label: T.backgroundImage, value: 'image', disabled: !stored },
+        ]}
+      />
+      {supported && (
+        <FileButton onChange={(file) => void pick(file)} accept="image/png,image/jpeg,image/webp">
+          {(props) => (
+            <Button {...props} w="fit-content" size="xs" variant="default" leftSection={<IconPhoto size={14} />}>
+              {T.backgroundChoose}
+            </Button>
+          )}
+        </FileButton>
+      )}
+      <Text size="xs" c={error ? 'red' : 'dimmed'}>
+        {error || (supported ? T.backgroundHint : T.backgroundUnsupported)}
+      </Text>
+    </Section>
   )
 }
 
@@ -431,10 +471,13 @@ function VideoTab() {
   const cameraOn = useVoice((s) => !!s.camera)
   const T = useT().settings
 
+  /** Applies a change right away if the camera is running. */
+  const restartCamera = () => {
+    if (cameraOn) void stopCamera().then(startCamera)
+  }
   const patch = (p: Partial<CameraOptions>) => {
     update({ camera: { ...camera, ...p } })
-    // Apply right away if the camera is running.
-    if (cameraOn) void stopCamera().then(startCamera)
+    restartCamera()
   }
 
   return (
@@ -472,6 +515,7 @@ function VideoTab() {
           {T.cameraHint}
         </Text>
       </Section>
+      <BackgroundSection restartCamera={restartCamera} />
     </Stack>
   )
 }
@@ -479,6 +523,8 @@ function VideoTab() {
 function ScreenTab() {
   const codec = useSettings((s) => s.codec)
   const preview = useSettings((s) => s.screenPreview)
+  const autoWatch = useSettings((s) => s.autoWatch)
+  const nativeCapture = useSettings((s) => s.nativeCapture)
   const update = useSettings((s) => s.update)
   const [hardware, setHardware] = useState<Record<string, boolean | null>>({})
   const T = useT().settings
@@ -530,6 +576,22 @@ function ScreenTab() {
           checked={preview}
           onChange={(e) => update({ screenPreview: e.currentTarget.checked })}
         />
+        {hasNativeCapture() && (
+          <Switch
+            label={T.nativeCapture}
+            description={T.nativeCaptureHint}
+            checked={nativeCapture}
+            onChange={(e) => update({ nativeCapture: e.currentTarget.checked })}
+          />
+        )}
+      </Section>
+      <Section title={T.watching}>
+        <Switch
+          label={T.autoWatch}
+          description={T.autoWatchHint}
+          checked={autoWatch}
+          onChange={(e) => update({ autoWatch: e.currentTarget.checked })}
+        />
       </Section>
     </Stack>
   )
@@ -553,8 +615,14 @@ export function SettingsModal() {
           <Tabs.Tab value="account" leftSection={<IconUser size={16} />}>
             {T.tabs.account}
           </Tabs.Tab>
+          <Tabs.Tab value="security" leftSection={<IconShieldLock size={16} />}>
+            {T.tabs.security}
+          </Tabs.Tab>
           <Tabs.Tab value="voice" leftSection={<IconMicrophone size={16} />}>
             {T.tabs.voice}
+          </Tabs.Tab>
+          <Tabs.Tab value="shortcuts" leftSection={<IconKeyboard size={16} />}>
+            {T.tabs.shortcuts}
           </Tabs.Tab>
           <Tabs.Tab value="video" leftSection={<IconVideo size={16} />}>
             {T.tabs.video}
@@ -567,8 +635,14 @@ export function SettingsModal() {
           <Tabs.Panel value="account">
             <AccountTab />
           </Tabs.Panel>
+          <Tabs.Panel value="security">
+            <SecurityTab />
+          </Tabs.Panel>
           <Tabs.Panel value="voice">
             <VoiceTab />
+          </Tabs.Panel>
+          <Tabs.Panel value="shortcuts">
+            <ShortcutsTab />
           </Tabs.Panel>
           <Tabs.Panel value="video">
             <VideoTab />

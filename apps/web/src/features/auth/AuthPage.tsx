@@ -1,7 +1,8 @@
 import {
   ApiError,
+  isStrongPassword,
   login,
-  passwordRules,
+  needsTwoStep,
   register,
   resendCode,
   verifyEmail,
@@ -12,51 +13,33 @@ import {
   Button,
   PasswordInput,
   PinInput,
-  Progress,
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useInterval } from "@mantine/hooks";
 import {
   IconArrowLeft,
-  IconCheck,
   IconLock,
   IconMailCheck,
   IconScreenShare,
   IconWaveSine,
-  IconX,
 } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
 import { ColorSchemeToggle } from "../../components/ColorSchemeToggle";
 import { LanguageToggle } from "../../components/LanguageToggle";
 import { DragonMark, Logo } from "../../components/Logo";
+import { PasswordStrength } from "../../components/PasswordStrength";
 import { t, useT } from "../../i18n";
 import { describeAuthError as describe } from "../../i18n/errors";
+import {
+  ForgotStep,
+  TwoStepStep,
+  type PendingSignIn,
+} from "./RecoverySteps";
 
-type Mode = "login" | "register" | "verify";
+type Mode = "login" | "register" | "verify" | "forgot" | "twoStep";
 
 const RESEND_SECONDS = 60;
-
-function PasswordRequirement({
-  meets,
-  label,
-}: {
-  meets: boolean;
-  label: string;
-}) {
-  return (
-    <span
-      className={`flex items-center gap-1.5 text-xs ${meets ? "text-teal-700 dark:text-teal-400" : "text-dim"}`}
-    >
-      {meets ? (
-        <IconCheck size={14} stroke={2} />
-      ) : (
-        <IconX size={14} stroke={2} />
-      )}
-      {label}
-    </span>
-  );
-}
 
 function Feature({
   icon,
@@ -250,6 +233,7 @@ export function AuthPage() {
   const [pendingEmail, setPendingEmail] = useState("");
   const [error, setError] = useState("");
   const [verifyError, setVerifyError] = useState("");
+  const [pendingSignIn, setPendingSignIn] = useState<PendingSignIn | null>(null);
   const [loading, setLoading] = useState(false);
   const signedIn = useSession((s) => s.signedIn);
   const T = useT().auth;
@@ -267,21 +251,26 @@ export function AuthPage() {
       },
       password: (v) => {
         if (mode !== "register") return v ? null : t().auth.enterPassword;
-        return passwordRules.every((r) => r.test(v))
-          ? null
-          : t().auth.passwordRulesUnmet;
+        return isStrongPassword(v) ? null : t().auth.passwordRulesUnmet;
       },
     },
   });
-
-  const password = form.values.password;
-  const met = passwordRules.filter((r) => r.test(password)).length;
-  const strength = (met * 100) / passwordRules.length;
 
   const toVerify = (email: string, message = "") => {
     setPendingEmail(email);
     setVerifyError(message);
     setMode("verify");
+  };
+
+  const toTwoStep = (signIn: PendingSignIn) => {
+    setPendingSignIn(() => signIn);
+    setMode("twoStep");
+  };
+
+  const toLogin = () => {
+    setPendingSignIn(null);
+    setMode("login");
+    setError("");
   };
 
   const submit = form.onSubmit(async ({ email, username, password }) => {
@@ -294,6 +283,8 @@ export function AuthPage() {
     } catch (e) {
       if (e instanceof ApiError && e.code === "email_unverified")
         toVerify(address.toLowerCase());
+      else if (needsTwoStep(e))
+        toTwoStep((totp) => login(address, password, totp));
       // The account exists even when its email could not be sent.
       else if (
         e instanceof ApiError &&
@@ -333,11 +324,16 @@ export function AuthPage() {
                 key={pendingEmail}
                 email={pendingEmail}
                 initialError={verifyError}
-                onBack={() => {
-                  setMode("login");
-                  setError("");
-                }}
+                onBack={toLogin}
               />
+            ) : mode === "forgot" ? (
+              <ForgotStep
+                initialEmail={form.values.email}
+                onTwoStep={toTwoStep}
+                onBack={toLogin}
+              />
+            ) : mode === "twoStep" && pendingSignIn ? (
+              <TwoStepStep signIn={pendingSignIn} onBack={toLogin} />
             ) : (
               <>
                 <h1 className="text-2xl font-semibold tracking-tight">
@@ -388,30 +384,8 @@ export function AuthPage() {
                     required
                     {...form.getInputProps("password")}
                   />
-                  {mode === "register" && password && (
-                    <div>
-                      <Progress
-                        color={
-                          met === passwordRules.length
-                            ? "teal"
-                            : met > 2
-                              ? "yellow"
-                              : "red"
-                        }
-                        value={strength}
-                        size={4}
-                        mb="xs"
-                      />
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-                        {passwordRules.map((rule) => (
-                          <PasswordRequirement
-                            key={rule.id}
-                            label={T.rules[rule.id]}
-                            meets={rule.test(password)}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                  {mode === "register" && (
+                    <PasswordStrength password={form.values.password} />
                   )}
                   {error && (
                     <p className="text-sm text-red-600 dark:text-red-400">
@@ -427,6 +401,18 @@ export function AuthPage() {
                   >
                     {mode === "login" ? T.signIn : T.createAccount}
                   </Button>
+                  {mode === "login" && (
+                    <Anchor
+                      size="sm"
+                      component="button"
+                      type="button"
+                      c="dimmed"
+                      onClick={() => setMode("forgot")}
+                      className="self-center"
+                    >
+                      {T.forgot.link}
+                    </Anchor>
+                  )}
                   {mode === "register" && (
                     <p className="text-center text-xs text-dim">
                       {T.codeNotice}

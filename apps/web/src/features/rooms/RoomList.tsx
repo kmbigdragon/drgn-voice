@@ -1,13 +1,21 @@
-import { Popover, Slider, Tooltip, UnstyledButton } from '@mantine/core'
-import { IconHeadphonesOff, IconLock, IconMicrophoneOff, IconVideo, IconVolume } from '@tabler/icons-react'
+import { Popover, Tooltip, UnstyledButton } from '@mantine/core'
+import {
+  IconCrown,
+  IconHeadphonesOff,
+  IconLock,
+  IconMicrophoneOff,
+  IconShieldLock,
+  IconVideo,
+  IconVolume,
+} from '@tabler/icons-react'
 import { PingText } from '../../components/PingText'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useT } from '../../i18n'
 import type { Member, Room } from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
-import { useSettings } from '../../stores/settings'
 import { useSelfId, useVoice } from '../../stores/voice'
-import { requestJoin } from './actions'
+import { isFull, requestJoin } from './actions'
+import { MemberControls } from './MemberControls'
 
 export function LiveBadge() {
   const T = useT()
@@ -24,10 +32,17 @@ export function MemberStatus({ member, className = 'text-dim' }: { member: Membe
     <span className={`flex shrink-0 items-center gap-1 ${className}`}>
       {member.screen && <LiveBadge />}
       {member.camera && <IconVideo size={14} stroke={1.75} />}
-      {member.muted && !member.deafened && (
-        <Tooltip label={T.rooms.micOff}>
-          <IconMicrophoneOff size={14} stroke={1.75} className="text-red-500" />
+      {member.serverMuted ? (
+        <Tooltip label={T.rooms.mutedByOwner}>
+          <IconMicrophoneOff size={14} stroke={2.25} className="text-amber-500" aria-label={T.rooms.mutedByOwner} />
         </Tooltip>
+      ) : (
+        member.muted &&
+        !member.deafened && (
+          <Tooltip label={T.rooms.micOff}>
+            <IconMicrophoneOff size={14} stroke={1.75} className="text-red-500" />
+          </Tooltip>
+        )
       )}
       {member.deafened && (
         <Tooltip label={T.rooms.soundOff}>
@@ -38,30 +53,16 @@ export function MemberStatus({ member, className = 'text-dim' }: { member: Membe
   )
 }
 
-export function VolumeControl({ userId }: { userId: string }) {
-  const volume = useSettings((s) => s.volumes[userId] ?? 1)
-  const setVolume = useSettings((s) => s.setVolume)
+export function OwnerBadge({ className = '' }: { className?: string }) {
   const T = useT()
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between text-xs">
-        <span className="font-semibold tracking-wider text-dim uppercase">{T.rooms.volume}</span>
-        <span className="font-medium tabular-nums">{Math.round(volume * 100)}%</span>
-      </div>
-      <Slider
-        value={Math.round(volume * 100)}
-        onChange={(v) => setVolume(userId, v / 100)}
-        label={null}
-        min={0}
-        max={100}
-        w={200}
-        size="sm"
-      />
-    </div>
+    <Tooltip label={T.rooms.owner}>
+      <IconCrown size={14} stroke={1.75} className={`shrink-0 text-amber-500 ${className}`} aria-label={T.rooms.owner} />
+    </Tooltip>
   )
 }
 
-function MemberRow({ member, inMyRoom }: { member: Member; inMyRoom: boolean }) {
+function MemberRow({ member, inMyRoom, owner }: { member: Member; inMyRoom: boolean; owner: boolean }) {
   const speaking = useVoice((s) => inMyRoom && !!s.speaking[member.userId])
   const ping = useVoice((s) => (inMyRoom ? s.pings[member.userId] : undefined))
   const isSelf = member.userId === useSelfId()
@@ -81,8 +82,9 @@ function MemberRow({ member, inMyRoom }: { member: Member; inMyRoom: boolean }) 
           speaking ? 'ring-teal-500' : 'ring-transparent'
         }`}
       />
-      <span className={`min-w-0 flex-1 truncate text-[13px] ${speaking ? 'font-medium text-fg' : 'text-dim'}`}>
-        {member.username}
+      <span className="flex min-w-0 flex-1 items-center gap-1">
+        <span className={`truncate text-[13px] ${speaking ? 'font-medium text-fg' : 'text-dim'}`}>{member.username}</span>
+        {owner && <OwnerBadge />}
       </span>
       <MemberStatus member={member} />
       {inMyRoom && <PingText ms={ping} className="text-[11px]" />}
@@ -94,11 +96,7 @@ function MemberRow({ member, inMyRoom }: { member: Member; inMyRoom: boolean }) 
     <Popover position="right" withArrow>
       <Popover.Target>{row}</Popover.Target>
       <Popover.Dropdown>
-        <div className="mb-3 flex items-center gap-2">
-          <UserAvatar name={member.username} url={member.avatarUrl} size={28} />
-          <span className="font-semibold">{member.username}</span>
-        </div>
-        <VolumeControl userId={member.userId} />
+        <MemberControls member={member} />
       </Popover.Dropdown>
     </Popover>
   )
@@ -109,7 +107,8 @@ function RoomItem({ room }: { room: Room }) {
   const joining = useVoice((s) => s.phase === 'joining')
   const active = myRoom === room.id
   const T = useT()
-  const Icon = room.locked ? IconLock : IconVolume
+  const full = !active && isFull(room)
+  const Icon = room.keyCheck.length ? IconShieldLock : room.locked ? IconLock : IconVolume
   return (
     <div>
       <UnstyledButton
@@ -117,19 +116,22 @@ function RoomItem({ room }: { room: Room }) {
           active ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300' : 'text-fg hover:bg-hover'
         }`}
         disabled={joining}
-        onClick={() => requestJoin(room.id)}
-        title={active ? undefined : T.rooms.join}
+        onClick={() => void requestJoin(room.id)}
+        title={active ? undefined : full ? T.rooms.full : T.rooms.join}
       >
         <Icon size={18} stroke={1.75} className={`shrink-0 ${active ? '' : 'text-dim group-hover:text-fg'}`} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{room.name}</span>
         {room.members.length > 0 && (
-          <span className="rounded-full bg-hover px-1.5 text-[11px] font-medium text-dim tabular-nums">{room.members.length}</span>
+          <span className="rounded-full bg-hover px-1.5 text-[11px] font-medium text-dim tabular-nums">
+            {room.members.length}
+            {full && ` · ${T.rooms.full}`}
+          </span>
         )}
       </UnstyledButton>
       {room.members.length > 0 && (
         <div className="flex flex-col pt-0.5 pb-1.5 pl-5">
           {room.members.map((m) => (
-            <MemberRow key={m.userId} member={m} inMyRoom={active} />
+            <MemberRow key={m.userId} member={m} inMyRoom={active} owner={m.userId === room.ownerId} />
           ))}
         </div>
       )}

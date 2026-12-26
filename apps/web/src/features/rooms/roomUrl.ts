@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { showRoomInAddress } from '../../stores/route'
 import { useUi } from '../../stores/ui'
-import { useCurrentRoom } from '../../stores/voice'
+import { useRoomInvite } from '../../stores/voice'
 
 /**
  * Keeps the address bar on /app/<code> while in a room (or while an invite
@@ -9,8 +9,8 @@ import { useCurrentRoom } from '../../stores/voice'
  * a link others can use to join.
  */
 export function useRoomUrl() {
-  const code = useCurrentRoom()?.code
+  const room = useRoomInvite()
   const invite = useUi((s) => s.invite)
-  const shown = code || invite || null
+  const shown = room ?? invite
   useEffect(() => showRoomInAddress(shown), [shown])
 }

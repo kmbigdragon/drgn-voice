@@ -1,14 +1,15 @@
 import { create } from 'zustand'
-import { route } from './route'
+import type { Invite } from '@drgn/core/desktop'
+import { initialInvite } from './route'
 
 type Ui = {
   settings: boolean
   createRoom: boolean
   screenShare: boolean
-  /** Room waiting for its password. */
-  passwordFor: string | null
-  /** Code of a room the page was opened for (/app/<code>), until answered. */
-  invite: string | null
+  /** Room that needs a password or an encryption key before it can be joined. */
+  joining: string | null
+  /** The room a link was opened for (/app/<code>), until answered. */
+  invite: Invite | null
   navOpen: boolean
 }
 
@@ -16,8 +17,8 @@ export const useUi = create<Ui>()(() => ({
   settings: false,
   createRoom: false,
   screenShare: false,
-  passwordFor: null,
-  invite: route.page === 'app' ? route.code : null,
+  joining: null,
+  invite: initialInvite,
   navOpen: false,
 }))
 

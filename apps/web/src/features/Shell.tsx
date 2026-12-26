@@ -10,12 +10,14 @@ import { useVoice } from '../stores/voice'
 import { AudioOutputs } from './stage/AudioOutputs'
 import { DesktopSourcePicker } from './stage/DesktopSourcePicker'
 import { Lobby } from './stage/Lobby'
+import { PopOuts } from './stage/PopOuts'
 import { Stage } from './stage/Stage'
 import { ScreenShareModal } from './stage/ScreenShareModal'
-import { CreateRoomModal, InviteModal, PasswordModal } from './rooms/RoomModals'
+import { CreateRoomModal, InviteModal, JoinModal } from './rooms/RoomModals'
 import { useRoomUrl } from './rooms/roomUrl'
 import { SettingsModal } from './settings/SettingsModal'
 import { Sidebar } from './Sidebar'
+import { useDesktopEvents } from './useDesktopEvents'
 import { useShortcuts } from './useShortcuts'
 
 export function Shell() {
@@ -25,6 +27,7 @@ export function Shell() {
   const mobile = useMediaQuery('(max-width: 47.99em)') ?? false
   const T = useT()
   useShortcuts()
+  useDesktopEvents()
   useRoomUrl()
 
   return (
@@ -57,8 +60,9 @@ export function Shell() {
       </AppShell.Main>
 
       <AudioOutputs />
+      <PopOuts />
       <CreateRoomModal />
-      <PasswordModal />
+      <JoinModal />
       <InviteModal />
       <ScreenShareModal />
       <DesktopSourcePicker />

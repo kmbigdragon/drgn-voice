@@ -11,6 +11,8 @@ const strings = {
     selectAll: 'Select all',
     openLink: 'Open link in browser',
     open: 'Open drgn voice',
+    update: (version: string) => `Restart to install version ${version}`,
+    download: (version: string) => `Download version ${version}`,
     quit: 'Quit',
   },
   vi: {
@@ -20,6 +22,8 @@ const strings = {
     selectAll: 'Chọn tất cả',
     openLink: 'Mở liên kết trong trình duyệt',
     open: 'Mở drgn voice',
+    update: (version: string) => `Khởi động lại để cài bản ${version}`,
+    download: (version: string) => `Tải bản ${version}`,
     quit: 'Thoát',
   },
 }

@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react'
 import { useSettings } from '../../stores/settings'
 import { useCurrentRoom, useVoice } from '../../stores/voice'
 
-function RemoteAudio({ track, userId }: { track: MediaStreamTrack; userId: string }) {
+function RemoteAudio({ track, userId, kind }: { track: MediaStreamTrack; userId: string; kind: 'voice' | 'stream' }) {
   const ref = useRef<HTMLAudioElement>(null)
-  const volume = useSettings((s) => s.volumes[userId] ?? 1)
+  const volume = useSettings((s) => (kind === 'voice' ? s.volumes : s.streamVolumes)[userId] ?? 1)
   const output = useSettings((s) => s.outputDevice)
   const deafened = useVoice((s) => s.deafened)
 
@@ -30,21 +30,21 @@ function RemoteAudio({ track, userId }: { track: MediaStreamTrack; userId: strin
   return <audio ref={ref} autoPlay muted={deafened} />
 }
 
-/** Plays every remote voice and screen audio, each with its own volume. */
+/** Plays every remote voice and the sound of screen shares, each with its own volume. */
 export function AudioOutputs() {
   const remote = useVoice((s) => s.remote)
   const room = useCurrentRoom()
   const members = new Set(room?.members.map((m) => m.userId) ?? [])
-  const tracks: { id: string; userId: string; track: MediaStreamTrack }[] = []
+  const tracks: { id: string; userId: string; kind: 'voice' | 'stream'; track: MediaStreamTrack }[] = []
   for (const [userId, media] of Object.entries(remote)) {
     if (!members.has(userId)) continue
-    if (media.microphone) tracks.push({ id: `${userId}:mic`, userId, track: media.microphone.track })
-    if (media.screenAudio) tracks.push({ id: `${userId}:screen`, userId, track: media.screenAudio.track })
+    if (media.microphone) tracks.push({ id: `${userId}:mic`, userId, kind: 'voice', track: media.microphone.track })
+    if (media.screenAudio) tracks.push({ id: `${userId}:screen`, userId, kind: 'stream', track: media.screenAudio.track })
   }
   return (
     <div style={{ display: 'none' }}>
       {tracks.map((t) => (
-        <RemoteAudio key={t.id} track={t.track} userId={t.userId} />
+        <RemoteAudio key={t.id} track={t.track} userId={t.userId} kind={t.kind} />
       ))}
     </div>
   )

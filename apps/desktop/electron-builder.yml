@@ -10,7 +10,18 @@ directories:
 files:
   - out/**
   - package.json
-# uiohook-napi uses N-API prebuilds, so nothing is compiled for Electron.
+# Where installed apps look for new versions (src/updates.ts). The build writes
+# latest*.yml files, which describe the newest version, next to the installers.
+publish:
+  provider: github
+  owner: kmbigdragon
+  repo: drgn-voice
+# drgn:// links open the app (src/links.ts). On Windows it registers them itself.
+protocols:
+  - name: drgn voice
+    schemes: [drgn]
+# uiohook-napi and native/screen-capture use N-API, so nothing is compiled for
+# a specific version of Electron.
 npmRebuild: false
 asarUnpack:
   - '**/*.node'
@@ -21,10 +32,15 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
   artifactName: drgn-voice-setup.${ext}
 mac:
+  artifactName: drgn-voice-mac-${arch}.${ext}
+  # Updates are installed from the .zip, people download the .dmg.
   target:
     - target: dmg
+      arch: [arm64, x64]
+    - target: zip
       arch: [arm64, x64]
   icon: build/icon-1024.png
   category: public.app-category.social-networking
@@ -34,8 +50,6 @@ mac:
   extendInfo:
     NSMicrophoneUsageDescription: drgn voice uses the microphone so you can talk in voice rooms.
     NSCameraUsageDescription: drgn voice uses the camera when you turn it on in a room.
-dmg:
-  artifactName: drgn-voice-mac-${arch}.${ext}
 # One package per distribution family: .deb (Debian, Ubuntu, Mint), .rpm
 # (Fedora, RHEL, openSUSE) and .pacman (Arch, Manjaro; install with pacman -U).
 # The release workflow installs each one in a container of its distribution.

@@ -37,12 +37,13 @@ export function canDecodeAv1(): boolean {
 }
 
 /** Whether the GPU encodes this codec at this size without breaking a sweat. */
-async function encodesInHardware(codec: VideoCodec, width: number, height: number, fps: number, bitrate: number) {
+export async function encodesInHardware(codec: VideoCodec, width: number, height: number, fps: number, bitrate = 12_000_000) {
   try {
     const info = await navigator.mediaCapabilities.encodingInfo({
       type: 'webrtc',
       video: {
-        contentType: codec === 'av1' ? 'video/AV1' : 'video/H264',
+        // Without a profile, H.264 means Baseline, which browsers never give to the GPU.
+        contentType: codec === 'av1' ? 'video/AV1' : 'video/H264;packetization-mode=1;profile-level-id=640034',
         width, height, framerate: fps, bitrate,
       },
     })

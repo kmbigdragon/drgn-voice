@@ -9,45 +9,67 @@ export type TileKind = Source.CAMERA | Source.SCREEN
 
 export const tileKey = (userId: string, kind: TileKind) => `${userId}:${kind}`
 
-type Entry = { userId: string; source: Source; pixels: number; visible: boolean; focused: boolean }
+type Entry = { element: HTMLElement; userId: string; source: Source; pixels: number; inView: boolean; focused: boolean }
 
 const entries = new Map<object, Entry>()
 let flushTimer = 0
 
+/** Whether anyone can see the tile: its window may be hidden, or it plays in a floating picture. */
+function isVisible({ element, inView }: Entry): boolean {
+  const page = element.ownerDocument
+  if (element.contains(page.pictureInPictureElement)) return true
+  return inView && page.visibilityState !== 'hidden'
+}
+
 function scheduleFlush() {
   clearTimeout(flushTimer)
   flushTimer = window.setTimeout(() => {
-    const hidden = document.visibilityState === 'hidden' && !document.pictureInPictureElement
-    const views = [...entries.values()]
-      .filter((e) => e.visible && !hidden)
-      .map((e) => ({ userId: e.userId, source: e.source, quality: qualityForHeight(e.source, e.pixels, e.focused) }))
-    setViews(views)
+    const views = new Map<string, { userId: string; source: Source; quality: number }>()
+    for (const entry of entries.values()) {
+      if (!isVisible(entry)) continue
+      const { userId, source, pixels, focused } = entry
+      const quality = qualityForHeight(source, pixels, focused)
+      const key = `${userId}:${source}`
+      if (quality > (views.get(key)?.quality ?? -1)) views.set(key, { userId, source, quality })
+    }
+    setViews([...views.values()])
   }, 150)
 }
 
-document.addEventListener('visibilitychange', scheduleFlush)
-
+/** Reports a video for as long as it is enabled. Works in pop-out windows too. */
 export function useViewReport(ref: RefObject<HTMLElement | null>, userId: string, source: Source, focused: boolean, enabled: boolean) {
   const key = useRef({})
   useEffect(() => {
-    const el = ref.current
-    if (!el || !enabled) return
+    const element = ref.current
+    if (!element || !enabled) return
+    const page = element.ownerDocument
+    const view = page.defaultView ?? window
     const id = key.current
-    const entry: Entry = { userId, source, pixels: 0, visible: false, focused }
+    const entry: Entry = { element, userId, source, pixels: 0, inView: page !== document, focused }
     entries.set(id, entry)
     const resize = new ResizeObserver(([e]) => {
-      entry.pixels = e.contentRect.height * devicePixelRatio
+      entry.pixels = e.contentRect.height * view.devicePixelRatio
       scheduleFlush()
     })
-    const intersect = new IntersectionObserver(([e]) => {
-      entry.visible = e.isIntersecting
-      scheduleFlush()
-    })
-    resize.observe(el)
-    intersect.observe(el)
+    resize.observe(element)
+    // A pop-out shows nothing but its video, so it is always in view.
+    const intersect =
+      page === document
+        ? new IntersectionObserver(([e]) => {
+            entry.inView = e.isIntersecting
+            scheduleFlush()
+          })
+        : null
+    intersect?.observe(element)
+    page.addEventListener('visibilitychange', scheduleFlush)
+    element.addEventListener('enterpictureinpicture', scheduleFlush, true)
+    element.addEventListener('leavepictureinpicture', scheduleFlush, true)
     return () => {
       resize.disconnect()
-      intersect.disconnect()
+      intersect?.disconnect()
+      page.removeEventListener('visibilitychange', scheduleFlush)
+      element.removeEventListener('enterpictureinpicture', scheduleFlush, true)
+      element.removeEventListener('leavepictureinpicture', scheduleFlush, true)
       entries.delete(id)
       scheduleFlush()
     }

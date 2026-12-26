@@ -11,9 +11,11 @@ type SessionStore = {
   rooms: Room[]
   signedIn: (account: auth.Account) => void
   signOut: () => Promise<void>
+  /** The login ended elsewhere, e.g. with the account. */
+  signedOut: () => void
 }
 
-export const useSession = create<SessionStore>()((set) => ({
+export const useSession = create<SessionStore>()((set, get) => ({
   phase: 'loading',
   account: null,
   status: 'offline',
@@ -24,6 +26,9 @@ export const useSession = create<SessionStore>()((set) => ({
   },
   signOut: async () => {
     await auth.logout().catch(() => {})
+    get().signedOut()
+  },
+  signedOut: () => {
     gateway.stop()
     set({ account: null, phase: 'signed-out', rooms: [] })
   },
@@ -39,7 +44,7 @@ gateway.onStatus((status) => {
 gateway.on('snapshot', ({ self, rooms }) => {
   useSession.setState((s) => ({
     rooms: sortRooms([...rooms]),
-    account: self ? { email: '', ...s.account, id: self.id, username: self.username, avatarUrl: self.avatarUrl } : s.account,
+    account: self ? { email: '', twoStep: false, ...s.account, id: self.id, username: self.username, avatarUrl: self.avatarUrl } : s.account,
   }))
 })
 

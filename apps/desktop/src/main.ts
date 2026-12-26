@@ -1,7 +1,8 @@
 // drgn voice desktop shell. It opens the web app from the drgn voice server, so
 // cookies, the WebSocket and WebRTC all run exactly as in a browser, and adds
-// what a browser tab cannot do: push-to-talk while another app has focus, a
-// screen/window picker, and a tray icon that keeps the call going.
+// what a browser tab cannot do: shortcuts while another app has focus, a
+// screen/window picker with smoother capture, drgn:// links, updates, and a
+// tray icon that keeps the call going.
 
 import {
   app,
@@ -21,9 +22,13 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import path from 'node:path'
+import type { Invite, ShortcutAction } from '@drgn/core/desktop'
+import { ScreenCapture } from './capture'
 import { loadConfig, saveConfig, type Bounds } from './config'
-import { GlobalPushToTalk } from './ptt'
+import { inviteIn, parseLink, SCHEME } from './links'
+import { GlobalShortcuts, SHORTCUT_ACTIONS } from './shortcuts'
 import { text } from './strings'
+import { Updates } from './updates'
 
 type PickedSource = { id: string; audio: boolean } | null
 
@@ -55,7 +60,17 @@ let quitting = false
 let pickSeq = 0
 const pendingPicks = new Map<number, (pick: PickedSource) => void>()
 
-const ptt = new GlobalPushToTalk((down) => win?.webContents.send('shortcut', down ? 'ptt-down' : 'ptt-up'))
+const shortcuts = new GlobalShortcuts((shortcut) => win?.webContents.send('shortcut', shortcut))
+const capture = new ScreenCapture()
+const updates = new Updates(() => {
+  updateTray()
+  announceUpdate()
+})
+
+/** A link waiting for the page to be ready for it. */
+let invite: Invite | null = inviteIn(process.argv)
+/** The page listens for links. It does once the user is signed in. */
+let takesInvites = false
 
 // ---- Origin checks --------------------------------------------------------
 
@@ -93,8 +108,7 @@ function openExternal(url: string) {
 /** Shown when the server cannot be reached; it retries on its own. */
 function showOffline(detail: string) {
   if (!win) return
-  ptt.set(null)
-  resolvePicks()
+  leavePage()
   void win.loadFile(OFFLINE_PAGE, { query: { server: new URL(server).host, detail } })
 }
 
@@ -103,10 +117,31 @@ function showServer() {
   void win?.loadURL(`${server}/app`)
 }
 
-/** Ends any open picker; the page that asked is gone. */
-function resolvePicks() {
+/** Ends everything the page had going; it is about to be replaced, or gone. */
+function leavePage() {
+  shortcuts.clear()
+  capture.stop()
+  takesInvites = false
   for (const resolve of pendingPicks.values()) resolve(null)
   pendingPicks.clear()
+}
+
+// ---- Links and updates ----------------------------------------------------
+
+function openInvite(next: Invite | null) {
+  if (next) invite = next
+  if (app.isReady()) showWindow()
+  deliverInvite()
+}
+
+function deliverInvite() {
+  if (!invite || !takesInvites || !win) return
+  win.webContents.send('invite', invite)
+  invite = null
+}
+
+function announceUpdate() {
+  if (updates.ready) win?.webContents.send('update-ready', updates.ready.version, updates.ready.manual)
 }
 
 // ---- Window ---------------------------------------------------------------
@@ -153,7 +188,7 @@ function createWindow() {
       // A call must keep sending and playing media while minimised or hidden.
       backgroundThrottling: false,
       autoplayPolicy: 'no-user-gesture-required',
-      additionalArguments: [`--drgn-version=${app.getVersion()}`],
+      additionalArguments: [`--drgn-version=${app.getVersion()}`, ...(capture.available ? ['--drgn-capture'] : [])],
     },
   })
   if (config.bounds?.maximized) win.maximize()
@@ -177,24 +212,25 @@ function createWindow() {
     openExternal(url)
   })
   contents.setWindowOpenHandler(({ url }) => {
+    // The page puts a stream into an empty window of its own and fills it itself.
+    if (url === '' || url === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { icon: ICON, autoHideMenuBar: true, backgroundColor: '#000000', minWidth: 320, minHeight: 180 },
+      }
+    }
     openExternal(url)
     return { action: 'deny' }
   })
   contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) {
-      ptt.set(null)
-      resolvePicks()
-    }
+    if (isMainFrame && !isSameDocument) leavePage()
   })
   contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     // -3 is an aborted load, e.g. a newer navigation replaced it.
     if (!isMainFrame || code === -3 || !isServer(url)) return
     showOffline(description)
   })
-  contents.on('render-process-gone', () => {
-    ptt.set(null)
-    resolvePicks()
-  })
+  contents.on('render-process-gone', leavePage)
   contents.on('context-menu', (_event, params) => {
     const t = text()
     const items: MenuItemConstructorOptions[] = []
@@ -243,14 +279,27 @@ function createTray() {
   if (process.platform === 'darwin') image.setTemplateImage(true)
   tray = new Tray(process.platform === 'darwin' ? image : image.resize({ width: 16, height: 16, quality: 'best' }))
   tray.setToolTip('drgn voice')
-  tray.setContextMenu(
+  tray.on('click', showWindow)
+  updateTray()
+}
+
+function updateTray() {
+  const t = text()
+  const { ready } = updates
+  tray?.setContextMenu(
     Menu.buildFromTemplate([
-      { label: text().open, click: showWindow },
+      { label: t.open, click: showWindow },
+      ...(ready ? [{ label: (ready.manual ? t.download : t.update)(ready.version), click: installUpdate }] : []),
       { type: 'separator' },
-      { label: text().quit, click: () => app.quit() },
+      { label: t.quit, click: () => app.quit() },
     ]),
   )
-  tray.on('click', showWindow)
+}
+
+function installUpdate() {
+  // macOS closes the windows before it says that the app is quitting.
+  if (!updates.ready?.manual) quitting = true
+  updates.install()
 }
 
 // ---- Session: permissions and screen capture ------------------------------
@@ -286,6 +335,7 @@ function configureSession() {
         const pick = await askForSource(sources, audio)
         const source = pick && sources.find((s) => s.id === pick.id)
         if (!source) return callback(null)
+        capture.picked(source)
         callback({ video: source, ...(audio && pick.audio ? { audio: 'loopback' as const } : {}) })
       })()
     },
@@ -313,9 +363,35 @@ function askForSource(sources: DesktopCapturerSource[], audio: boolean): Promise
 // ---- IPC ------------------------------------------------------------------
 
 function registerIpc() {
-  ipcMain.handle('ptt:set', (event, key: unknown) => {
-    if (!fromServer(event)) return false
-    return ptt.set(typeof key === 'string' && key.length <= 32 ? key : null)
+  ipcMain.handle('shortcut:set', (event, action: unknown, key: unknown) => {
+    if (!fromServer(event) || !SHORTCUT_ACTIONS.includes(action as ShortcutAction)) return false
+    return shortcuts.set(action as ShortcutAction, typeof key === 'string' && key.length <= 48 ? key : null)
+  })
+
+  ipcMain.on('invite:listen', (event) => {
+    if (!fromServer(event)) return
+    takesInvites = true
+    deliverInvite()
+  })
+
+  ipcMain.on('update:listen', (event) => {
+    if (fromServer(event)) announceUpdate()
+  })
+  ipcMain.on('update:install', (event) => {
+    if (fromServer(event)) installUpdate()
+  })
+
+  ipcMain.handle('capture:start', (event, options: unknown) => {
+    if (!fromServer(event)) return null
+    const { width, height, fps } = (options ?? {}) as Record<string, unknown>
+    if (![width, height, fps].every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0)) return null
+    const page = event.sender
+    return capture.start({ width, height, fps } as { width: number; height: number; fps: number }, page, () => {
+      if (!page.isDestroyed()) page.send('capture:end')
+    })
+  })
+  ipcMain.on('capture:stop', (event) => {
+    if (fromServer(event)) capture.stop()
   })
 
   ipcMain.on('source-picked', (event, id: unknown, pick: unknown) => {
@@ -338,17 +414,31 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
-  app.on('second-instance', showWindow)
+  // The installed package registers the links on macOS and Linux.
+  if (process.platform === 'win32' && app.isPackaged) app.setAsDefaultProtocolClient(SCHEME)
+  app.on('second-instance', (_event, argv) => openInvite(inviteIn(argv)))
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    openInvite(parseLink(url))
+  })
   app.on('before-quit', () => {
     quitting = true
   })
-  app.on('will-quit', () => ptt.dispose())
+  app.on('will-quit', () => {
+    shortcuts.clear()
+    capture.stop()
+  })
   app.on('activate', showWindow)
   app.on('window-all-closed', () => {
     // Stays in the tray; quitting is explicit.
   })
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault())
+    // Of the windows opened by the page. The main one replaces these below.
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', (event) => {
+      if (contents !== win?.webContents) event.preventDefault()
+    })
   })
 
   void app.whenReady().then(() => {
@@ -358,5 +448,6 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     createWindow()
     createTray()
+    updates.start()
   })
 }

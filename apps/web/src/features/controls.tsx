@@ -24,6 +24,7 @@ import {
   stopScreenShare,
   toggleDeafen,
   toggleMute,
+  useServerMuted,
   useVoice,
 } from '../stores/voice'
 
@@ -32,18 +33,19 @@ type Size = { size?: ActionIconProps['size']; icon?: number }
 export function MuteButton({ size = 'lg', icon = 20 }: Size) {
   const muted = useVoice((s) => s.muted || s.deafened || s.micUnavailable)
   const unavailable = useVoice((s) => s.micUnavailable)
+  const silenced = useServerMuted()
   const T = useT().controls
   return (
-    <Tooltip label={unavailable ? T.noMic : muted ? T.unmute : T.mute}>
+    <Tooltip label={unavailable ? T.noMic : silenced ? T.mutedByOwner : muted ? T.unmute : T.mute}>
       <ActionIcon
         size={size}
-        variant={muted ? 'light' : 'subtle'}
-        color={muted ? 'red' : 'gray'}
+        variant={muted || silenced ? 'light' : 'subtle'}
+        color={muted ? 'red' : silenced ? 'yellow' : 'gray'}
         onClick={toggleMute}
         disabled={unavailable}
         aria-label={muted ? T.unmute : T.mute}
       >
-        {muted ? <IconMicrophoneOff size={icon} stroke={1.75} /> : <IconMicrophone size={icon} stroke={1.75} />}
+        {muted || silenced ? <IconMicrophoneOff size={icon} stroke={1.75} /> : <IconMicrophone size={icon} stroke={1.75} />}
       </ActionIcon>
     </Tooltip>
   )

@@ -1,10 +1,10 @@
 import { ActionIcon, CopyButton, Tooltip } from '@mantine/core'
-import { IconCheck, IconLink, IconLock, IconUsers, IconVolume } from '@tabler/icons-react'
+import { IconCheck, IconLink, IconLock, IconShieldLock, IconUsers, IconVolume } from '@tabler/icons-react'
 import { useEffect } from 'react'
 import { useT } from '../../i18n'
 import { roomLink } from '../../stores/route'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
-import { setFocus, useCurrentRoom, useVoice } from '../../stores/voice'
+import { setFocus, useCurrentRoom, useRoomInvite, useSelfId, useVoice, useWatching } from '../../stores/voice'
 import { CameraButton, ChangeSourceButton, DeafenButton, LeaveButton, MuteButton, ScreenButton, SettingsButton } from '../controls'
 import { fitTiles, useTileArea } from './layout'
 import { Tile } from './Tile'
@@ -23,6 +23,8 @@ function tilesOf(members: Member[]): TileSpec[] {
 
 export function Stage() {
   const room = useCurrentRoom()
+  const invite = useRoomInvite()
+  const self = useSelfId()
   const focus = useVoice((s) => s.focus)
   const { ref, width, height } = useTileArea()
   const tiles = tilesOf(room?.members ?? [])
@@ -30,8 +32,10 @@ export function Stage() {
   const T = useT()
 
   // Someone starting to share their screen is what everyone wants to see.
-  const screenKeys = tiles.filter((t) => t.kind === Source.SCREEN).map((t) => t.key)
-  const firstScreen = screenKeys.length === 1 ? screenKeys[0] : null
+  const screens = tiles.filter((t) => t.kind === Source.SCREEN)
+  const only = screens.length === 1 ? screens[0] : null
+  const watched = useWatching(only?.member.userId ?? '')
+  const firstScreen = only && (watched || only.member.userId === self) ? only.key : null
   useEffect(() => {
     if (firstScreen && !useVoice.getState().focus) setFocus(firstScreen)
   }, [firstScreen])
@@ -52,7 +56,15 @@ export function Stage() {
             <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">{T.stage.private}</span>
           </Tooltip>
         )}
-        {room.code && (
+        {room.keyCheck.length > 0 && (
+          <Tooltip label={T.stage.encryptedHint} multiline w={260}>
+            <span className="flex items-center gap-1 rounded-md bg-teal-500/12 px-1.5 py-0.5 text-[11px] font-medium text-teal-800 dark:text-teal-300">
+              <IconShieldLock size={13} stroke={1.75} />
+              {T.rooms.encrypted}
+            </span>
+          </Tooltip>
+        )}
+        {room.code && invite && (
           <div className="ml-auto flex items-center gap-0.5">
             <CopyButton value={room.code}>
               {({ copied, copy }) => (
@@ -68,7 +80,7 @@ export function Stage() {
                 </Tooltip>
               )}
             </CopyButton>
-            <CopyButton value={roomLink(room.code)}>
+            <CopyButton value={roomLink(invite)}>
               {({ copied, copy }) => (
                 <Tooltip label={copied ? T.stage.linkCopied : T.stage.copyLink}>
                   <ActionIcon variant="subtle" color={copied ? 'teal' : 'gray'} onClick={copy} aria-label={T.stage.copyLink}>
@@ -82,6 +94,7 @@ export function Stage() {
         <span className={`${room.code ? 'ml-3' : 'ml-auto'} flex items-center gap-1.5 text-sm text-dim`}>
           <IconUsers size={16} stroke={1.75} />
           {room.members.length}
+          {room.maxMembers > 0 && <span className="-ml-1 opacity-60">/{room.maxMembers}</span>}
         </span>
       </header>
 

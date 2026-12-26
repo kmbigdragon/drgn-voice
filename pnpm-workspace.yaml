@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - e2e
 
 # Install scripts that may run: electron downloads its runtime, esbuild picks
 # its native binary. uiohook-napi ships N-API prebuilds and needs no script.

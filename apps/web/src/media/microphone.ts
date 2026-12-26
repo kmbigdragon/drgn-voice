@@ -1,16 +1,24 @@
 // Microphone capture: getUserMedia -> AudioWorklet running the C++ processor
-// (RNNoise, voice gate) -> a MediaStreamTrack that is sent over WebRTC.
+// (noise filter, voice gate) -> a MediaStreamTrack that is sent over WebRTC.
 
+import { loadDeepFilter } from './deep-filter'
 import workletUrl from './dsp/voice-processor.js?url&no-inline'
 import wasmUrl from './dsp/voice-dsp.wasm?url'
 
-export type NoiseSuppression = 'rnnoise' | 'browser' | 'off'
+export type NoiseSuppression = 'rnnoise' | 'deepfilter' | 'browser' | 'off'
 
 export type MicrophoneOptions = {
   deviceId: string
   noiseSuppression: NoiseSuppression
   echoCancellation: boolean
   autoGainControl: boolean
+}
+
+/** Mirrors the Denoiser enum of voice_dsp.cpp. */
+enum Denoiser {
+  None = 0,
+  RNNoise = 1,
+  DeepFilter = 2,
 }
 
 /** Mirrors the Gate enum of voice_dsp.cpp. */
@@ -123,10 +131,29 @@ export class Microphone {
     void this.context.close()
   }
 
+  /** RNNoise stands in for DeepFilterNet until that is loaded, and where it is too slow. */
+  private denoiser(): Denoiser {
+    const { noiseSuppression } = this.options
+    if (noiseSuppression === 'deepfilter') return this.hasDeepFilter ? Denoiser.DeepFilter : Denoiser.RNNoise
+    return noiseSuppression === 'rnnoise' ? Denoiser.RNNoise : Denoiser.None
+  }
+
+  private hasDeepFilter = false
+
+  private async addDeepFilter() {
+    if (this.hasDeepFilter) return
+    const { filter } = await loadDeepFilter().catch(() => ({ filter: null }))
+    if (!filter || this.hasDeepFilter) return
+    this.hasDeepFilter = true
+    this.node.port.postMessage({ type: 'deep-filter', filter })
+    this.configure()
+  }
+
   private configure() {
+    if (this.options.noiseSuppression === 'deepfilter') void this.addDeepFilter()
     this.node.port.postMessage({
       type: 'configure',
-      denoise: this.options.noiseSuppression === 'rnnoise',
+      denoiser: this.denoiser(),
       gate: this.gate,
       thresholdDb: this.thresholdDb,
     })

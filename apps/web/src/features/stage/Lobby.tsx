@@ -1,16 +1,16 @@
 import { Avatar, Button, TextInput, Tooltip } from '@mantine/core'
-import { IconArrowRight, IconHash, IconLock, IconPlus, IconVolume } from '@tabler/icons-react'
+import { IconArrowRight, IconHash, IconLock, IconPlus, IconShieldLock, IconVolume } from '@tabler/icons-react'
 import { useState } from 'react'
 import { DragonMark } from '../../components/Logo'
 import { UserAvatar } from '../../components/UserAvatar'
 import type { Room } from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
 import { useT } from '../../i18n'
-import { readRoomCode } from '../../stores/route'
+import { readInvite } from '../../stores/route'
 import { openUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
 import { LiveBadge } from '../rooms/RoomList'
-import { requestJoin } from '../rooms/actions'
+import { isFull, requestJoin } from '../rooms/actions'
 
 /** Joins a room by its code, or by a pasted room link. */
 function JoinByCode({ disabled }: { disabled: boolean }) {
@@ -20,13 +20,13 @@ function JoinByCode({ disabled }: { disabled: boolean }) {
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    const code = readRoomCode(value)
-    if (!code) return setError(T.lobby.codeInvalid)
-    const room = useSession.getState().rooms.find((r) => r.code === code)
+    const invite = readInvite(value)
+    if (!invite) return setError(T.lobby.codeInvalid)
+    const room = useSession.getState().rooms.find((r) => r.code === invite.code)
     if (!room) return setError(T.lobby.codeNotFound)
     setError('')
     setValue('')
-    requestJoin(room.id)
+    void requestJoin(room.id, invite.key)
   }
 
   return (
@@ -57,16 +57,23 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
   const T = useT()
   const live = room.members.some((m) => m.screen)
   const shown = room.members.slice(0, 5)
+  const encrypted = room.keyCheck.length > 0
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={() => requestJoin(room.id)}
+      onClick={() => void requestJoin(room.id)}
       className="group flex flex-col rounded-xl border border-line bg-raised p-4 text-left shadow-xs transition hover:-translate-y-px hover:border-teal-500/50 hover:shadow-md disabled:cursor-progress disabled:opacity-70"
     >
       <div className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:text-teal-400">
-          {room.locked ? <IconLock size={20} stroke={1.75} /> : <IconVolume size={20} stroke={1.75} />}
+          {encrypted ? (
+            <IconShieldLock size={20} stroke={1.75} />
+          ) : room.locked ? (
+            <IconLock size={20} stroke={1.75} />
+          ) : (
+            <IconVolume size={20} stroke={1.75} />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -76,7 +83,9 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
           <div className="text-xs text-dim">
             {room.code && <span className="font-mono">{room.code} · </span>}
             {T.rooms.people(room.members.length)}
+            {isFull(room) ? ` · ${T.rooms.full}` : ''}
             {room.locked ? ` · ${T.rooms.hasPassword}` : ''}
+            {encrypted ? ` · ${T.rooms.encrypted}` : ''}
           </div>
         </div>
       </div>

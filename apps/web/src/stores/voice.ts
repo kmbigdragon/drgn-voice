@@ -2,15 +2,29 @@
 // media connections, and getting back in after a network drop.
 
 import { notifications } from '@mantine/notifications'
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import { gateway, RequestError } from '@drgn/core/api/gateway'
-import { desktop } from '@drgn/core/desktop'
+import { desktop, type Invite } from '@drgn/core/desktop'
 import { captureCamera, captureScreen } from '../media/capture'
+import { hasNativeCapture } from '../media/native-capture'
 import { cameraLayers, screenLayers, trackSize, type ScreenOptions } from '@drgn/core/media/layers'
-import { canDecodeAv1, chooseCodec, type VideoCodec } from '@drgn/core/media/codecs'
+import { canDecodeAv1, chooseCodec, encodesInHardware, type VideoCodec } from '@drgn/core/media/codecs'
+import { createRoomKey, formatRoomKey, isRoomKey, keyCheck, parseRoomKey } from '@drgn/core/media/e2ee'
 import { MediaLink, type RemoteMedia } from '@drgn/core/media/link'
+import { canEncrypt, EncryptionError, RoomCrypto } from '../media/encryption'
 import { Gate, Microphone } from '../media/microphone'
-import { ErrorCode, Quality, Source, type Room, type View } from '@drgn/core/proto/voice_pb'
+import { play } from '../media/sounds'
+import {
+  ErrorCode,
+  EvictReason,
+  ModerateAction,
+  Quality,
+  Source,
+  type IceServer,
+  type Room,
+  type View,
+} from '@drgn/core/proto/voice_pb'
 import { useSession } from '@drgn/core/session'
 import { t } from '../i18n'
 import { describeError } from '../i18n/errors'
@@ -21,6 +35,8 @@ export type VoicePhase = 'idle' | 'joining' | 'connecting' | 'connected' | 'reco
 type VoiceStore = {
   phase: VoicePhase
   roomId: string | null
+  /** Key of an end-to-end encrypted room, as it appears in invite links. */
+  roomKey: string | null
   muted: boolean
   deafened: boolean
   /** No microphone (missing or permission denied): listening only. */
@@ -30,6 +46,8 @@ type VoiceStore = {
   speaking: Record<string, boolean>
   pings: Record<string, number>
   remote: Record<string, RemoteMedia>
+  /** Whose screen share to receive, where the user chose; others follow the setting. */
+  watching: Record<string, boolean>
   /** Video tile shown large, as "userId:source". */
   focus: string | null
   /** Sender of the own screen share, for its live statistics. */
@@ -39,6 +57,7 @@ type VoiceStore = {
 export const useVoice = create<VoiceStore>()(() => ({
   phase: 'idle',
   roomId: null,
+  roomKey: null,
   muted: false,
   deafened: false,
   micUnavailable: false,
@@ -47,6 +66,7 @@ export const useVoice = create<VoiceStore>()(() => ({
   speaking: {},
   pings: {},
   remote: {},
+  watching: {},
   focus: null,
   screenSender: null,
 }))
@@ -63,7 +83,13 @@ let pttTimer = 0
 let pingTimer = 0
 let retryTimer = 0
 let lastViews = ''
+let views: { userId: string; source: Source; quality: Quality }[] = []
+let iceServers: RTCIceServer[] = []
+let roomCrypto: RoomCrypto | null = null
 let codecs: Partial<Record<Source.CAMERA | Source.SCREEN, VideoCodec>> = {}
+/** Picture sizes, for tracks that do not know their own. */
+let sizes: Partial<Record<Source.CAMERA | Source.SCREEN, { width: number; height: number }>> = {}
+let turnCameraOff: () => void = () => {}
 
 const set = useVoice.setState
 const get = useVoice.getState
@@ -75,6 +101,8 @@ export function currentRoom(): Room | undefined {
   return useSession.getState().rooms.find((r) => r.id === roomId)
 }
 
+const memberOf = (room: Room | undefined, userId: string) => room?.members.find((m) => m.userId === userId)
+
 // Components must use these hooks rather than the plain getters above: the
 // React Compiler memoizes plain calls, so they would never update.
 
@@ -85,6 +113,19 @@ export function useSelfId(): string {
 export function useCurrentRoom(): Room | undefined {
   const roomId = useVoice((s) => s.roomId)
   return useSession((s) => s.rooms.find((r) => r.id === roomId))
+}
+
+/** Everything needed to invite someone to the current room. */
+export function useRoomInvite(): Invite | null {
+  const code = useCurrentRoom()?.code
+  const key = useVoice((s) => s.roomKey)
+  return useMemo(() => (code ? { code, key } : null), [code, key])
+}
+
+/** Whether the room owner silenced this user. */
+export function useServerMuted(): boolean {
+  const self = useSelfId()
+  return memberOf(useCurrentRoom(), self)?.serverMuted ?? false
 }
 
 function mediaState() {
@@ -106,8 +147,9 @@ function applyGate() {
   if (!mic) return
   const { muted, deafened, roomId } = get()
   const { inputMode, voiceThreshold } = useSettings.getState()
+  const silenced = memberOf(currentRoom(), selfId())?.serverMuted
   let gate = Gate.Closed
-  if (roomId && !muted && !deafened) gate = inputMode === 'ptt' ? (pttPressed ? Gate.Open : Gate.Closed) : Gate.Voice
+  if (roomId && !muted && !deafened && !silenced) gate = inputMode === 'ptt' ? (pttPressed ? Gate.Open : Gate.Closed) : Gate.Voice
   mic.setGate(gate, voiceThreshold)
 }
 
@@ -142,21 +184,67 @@ async function openMicrophone(): Promise<Microphone | null> {
 
 type MediaInit = ReturnType<typeof mediaState>
 type EnterRequest =
-  | { case: 'createRoom'; value: { name: string; password: string; media: MediaInit } }
+  | {
+      case: 'createRoom'
+      value: { name: string; password: string; maxMembers: number; keyCheck: Uint8Array; media: MediaInit }
+    }
   | { case: 'joinRoom'; value: { roomId: string; password: string; media: MediaInit } }
 
+export type NewRoom = { name: string; password: string; /** 0: only the server's limit. */ maxMembers: number; encrypted: boolean }
+
+/** Keys of encrypted rooms seen since the page was opened, to rejoin them without the link. */
+const knownKeys = new Map<string, string>()
+
+/** The key to join an encrypted room with: the given one, or one used before. */
+export async function findRoomKey(room: Room, offered: string | null): Promise<string | null> {
+  for (const text of [offered, knownKeys.get(room.id)]) {
+    const key = text ? parseRoomKey(text) : null
+    if (text && key && (await isRoomKey(key, room.keyCheck))) return text
+  }
+  return null
+}
+
 /** Creates a room and enters it. Call from a click handler. */
-export function createRoom(name: string, roomPassword: string) {
-  return enter((media) => ({ case: 'createRoom', value: { name, password: roomPassword, media } }), roomPassword)
+export async function createRoom({ name, password: roomPassword, maxMembers, encrypted }: NewRoom) {
+  if (encrypted && !canEncrypt()) throw new EncryptionError('unsupported')
+  const key = encrypted ? createRoomKey() : null
+  await enter(
+    async (media) => ({
+      case: 'createRoom',
+      value: { name, password: roomPassword, maxMembers, keyCheck: key ? await keyCheck(key) : new Uint8Array(), media },
+    }),
+    roomPassword,
+    key && formatRoomKey(key),
+  )
 }
 
-/** Joins a room. Call from a click handler. */
-export function joinRoom(roomId: string, roomPassword = '') {
-  if (get().roomId === roomId) return Promise.resolve()
-  return enter((media) => ({ case: 'joinRoom', value: { roomId, password: roomPassword, media } }), roomPassword)
+/** Joins a room, encrypted ones with the key from their link. Call from a click handler. */
+export async function joinRoom(roomId: string, roomPassword = '', offeredKey: string | null = null) {
+  if (get().roomId === roomId) return
+  const room = useSession.getState().rooms.find((r) => r.id === roomId)
+  const encrypted = !!room?.keyCheck.length
+  if (encrypted && !canEncrypt()) throw new EncryptionError('unsupported')
+  const find = async () => {
+    const key = room && encrypted ? await findRoomKey(room, offeredKey) : null
+    if (encrypted && !key) throw new EncryptionError('key')
+    return key
+  }
+  await enter(
+    async (media) => ({ case: 'joinRoom', value: { roomId, password: roomPassword, media } }),
+    roomPassword,
+    await find(),
+  )
 }
 
-async function enter(build: (media: MediaInit) => EnterRequest, roomPassword: string) {
+/** Uses what the server says about a room that was just entered. */
+function applyRoomSetup(room: Room, servers: IceServer[]) {
+  iceServers = servers.map(({ urls, username, credential }) => ({ urls, username, credential }))
+  present = new Set(room.members.map((m) => m.userId))
+  wasSilenced = memberOf(room, selfId())?.serverMuted ?? false
+  wasOwner = room.ownerId === selfId()
+}
+
+async function enter(build: (media: MediaInit) => Promise<EnterRequest>, roomPassword: string, roomKey: string | null) {
   const switching = get().roomId !== null
   set({ phase: 'joining' })
   try {
@@ -166,13 +254,22 @@ async function enter(build: (media: MediaInit) => EnterRequest, roomPassword: st
       mic = await openMicrophone()
       set({ micUnavailable: !mic })
     }
-    const reply = await gateway.request(build(mediaState()))
+    const reply = await gateway.request(await build(mediaState()))
     if (reply.case !== 'roomJoined' || !reply.value.room) throw new Error(t().errors.badReply)
+    const { room } = reply.value
     if (switching) teardownMedia()
     password = roomPassword
-    set({ roomId: reply.value.room.id, phase: 'connecting', speaking: {}, pings: {}, remote: {}, focus: null })
+    applyRoomSetup(room, reply.value.iceServers)
+    roomCrypto?.close()
+    roomCrypto = null
+    if (roomKey) {
+      knownKeys.set(room.id, roomKey)
+      roomCrypto = new RoomCrypto(parseRoomKey(roomKey)!)
+    }
+    set({ roomId: room.id, roomKey, phase: 'connecting', speaking: {}, pings: {}, remote: {}, watching: {}, focus: null })
     applyGate()
     startMedia()
+    play('join')
   } catch (error) {
     set({ phase: get().roomId ? 'connected' : 'idle' })
     if (!get().roomId) closeMicrophone()
@@ -183,17 +280,34 @@ async function enter(build: (media: MediaInit) => EnterRequest, roomPassword: st
 export async function leaveRoom() {
   if (!get().roomId) return
   gateway.notify({ case: 'leaveRoom', value: {} })
+  play('leave')
   cleanup()
 }
 
 function cleanup() {
   teardownMedia()
-  stopStream(get().camera)
+  turnCameraOff()
   stopStream(get().screen)
   closeMicrophone()
+  roomCrypto?.close()
+  roomCrypto = null
   password = ''
   codecs = {}
-  set({ phase: 'idle', roomId: null, camera: null, screen: null, speaking: {}, pings: {}, remote: {}, focus: null })
+  sizes = {}
+  views = []
+  present = new Set()
+  set({
+    phase: 'idle',
+    roomId: null,
+    roomKey: null,
+    camera: null,
+    screen: null,
+    speaking: {},
+    pings: {},
+    remote: {},
+    watching: {},
+    focus: null,
+  })
 }
 
 function closeMicrophone() {
@@ -209,7 +323,7 @@ function stopStream(stream: MediaStream | null) {
 
 function startMedia() {
   teardownMedia()
-  const current = new MediaLink()
+  const current = new MediaLink({ iceServers, crypto: roomCrypto })
   link = current
   set({ screenSender: current.sender(Source.SCREEN) })
   current.onRemoteMedia = (media) => set({ remote: Object.fromEntries(media) })
@@ -271,23 +385,25 @@ async function publishVideo(source: Source.CAMERA | Source.SCREEN, stream: Media
     source === Source.SCREEN
       ? { width: Math.round((screen.resolution * 16) / 9), height: screen.resolution, fps: screen.fps }
       : { width: Math.round((camera.resolution * 16) / 9), height: camera.resolution, fps: camera.fps }
-  const size = trackSize(track, fallback)
+  const size = trackSize(track, { ...fallback, ...sizes[source] })
   const plan = (c: VideoCodec) => (source === Source.SCREEN ? screenLayers(size, c) : cameraLayers(size, c))
-  const codec = await chooseCodec(choice, everyoneDecodesAv1(), { ...size, bitrate: plan('h264').at(-1)!.maxBitrate })
+  // AV1 frames cannot be encrypted: their packets are cut along the frame's inner structure.
+  const codec = roomCrypto
+    ? 'h264'
+    : await chooseCodec(choice, everyoneDecodesAv1(), { ...size, bitrate: plan('h264').at(-1)!.maxBitrate })
   codecs[source] = codec
   await target.setVideo(source, track, plan(codec), codec)
 }
 
 /** Re-evaluates codecs when the room changes, e.g. a viewer without AV1 joined. */
 async function refreshCodecs() {
+  if (roomCrypto) return
   const { camera, screen } = get()
   for (const [source, stream] of [[Source.CAMERA, camera], [Source.SCREEN, screen]] as const) {
     const [track] = stream?.getVideoTracks() ?? []
     if (!track || !codecs[source]) continue
-    const { width = 1920, height = 1080, frameRate = 30 } = track.getSettings()
-    const wanted = await chooseCodec(useSettings.getState().codec, everyoneDecodesAv1(), {
-      width, height, fps: frameRate, bitrate: 8_000_000,
-    })
+    const size = trackSize(track, { width: 1920, height: 1080, fps: 30, ...sizes[source] })
+    const wanted = await chooseCodec(useSettings.getState().codec, everyoneDecodesAv1(), { ...size, bitrate: 8_000_000 })
     if (wanted !== codecs[source]) await publishVideo(source, stream!)
   }
 }
@@ -300,12 +416,14 @@ export function toggleMute() {
   // Unmuting while deafened also undeafens, like everyone expects.
   if (deafened) set({ deafened: false, muted: false })
   else set({ muted: !muted })
+  play(muted || deafened ? 'unmute' : 'mute')
   applyGate()
   publishMedia()
 }
 
 export function toggleDeafen() {
   set((s) => ({ deafened: !s.deafened }))
+  play(get().deafened ? 'deafen' : 'undeafen')
   applyGate()
   publishMedia()
 }
@@ -326,8 +444,12 @@ export function setPushToTalk(pressed: boolean) {
 
 export async function startCamera() {
   try {
-    const stream = await captureCamera(useSettings.getState().camera)
-    stopStream(get().camera)
+    const { camera, background } = useSettings.getState()
+    const { stream, size, stop } = await captureCamera(camera, background)
+    turnCameraOff()
+    if (!get().roomId) return stop()
+    turnCameraOff = stop
+    sizes[Source.CAMERA] = size
     set({ camera: stream })
     stream.getVideoTracks()[0].onended = () => void stopCamera()
     await publishVideo(Source.CAMERA, stream)
@@ -339,10 +461,20 @@ export async function startCamera() {
 }
 
 export async function stopCamera() {
-  stopStream(get().camera)
+  turnCameraOff()
   set({ camera: null })
   publishMedia()
   await link?.setVideo(Source.CAMERA, null)
+}
+
+/**
+ * Pictures of the desktop app's own capture never leave the graphics card,
+ * which only helps when the encoder is there too.
+ */
+async function capturesNatively({ resolution, fps }: ScreenOptions) {
+  const { nativeCapture, codec } = useSettings.getState()
+  if (!nativeCapture || !hasNativeCapture()) return false
+  return encodesInHardware(codec === 'av1' ? 'av1' : 'h264', Math.round((resolution * 16) / 9), resolution, fps)
 }
 
 /**
@@ -352,8 +484,9 @@ export async function stopCamera() {
 export async function startScreenShare(options: ScreenOptions) {
   let stream: MediaStream
   try {
-    const capture = await captureScreen(options)
+    const capture = await captureScreen(options, await capturesNatively(options))
     stream = capture.stream
+    sizes[Source.SCREEN] = capture.size
     if (capture.audioDropped) {
       notifications.show({
         color: 'yellow',
@@ -407,12 +540,47 @@ export function setFocus(focus: string | null) {
   set({ focus })
 }
 
+/** Starts or stops receiving someone's screen share, picture and sound. */
+export function watch(userId: string, on: boolean) {
+  const key = `${userId}:${Source.SCREEN}`
+  set((s) => ({
+    watching: { ...s.watching, [userId]: on },
+    focus: on ? key : s.focus === key ? null : s.focus,
+  }))
+  sendViews()
+}
+
+const watches = (userId: string) => get().watching[userId] ?? useSettings.getState().autoWatch
+
+export function useWatching(userId: string): boolean {
+  const auto = useSettings((s) => s.autoWatch)
+  return useVoice((s) => s.watching[userId]) ?? auto
+}
+
 /** Tells the server which videos are on screen and how large. */
-export function setViews(views: { userId: string; source: Source; quality: Quality }[]) {
-  const key = JSON.stringify(views)
-  if (key === lastViews || !get().roomId) return
+export function setViews(next: typeof views) {
+  views = next
+  sendViews()
+}
+
+function sendViews() {
+  const room = currentRoom()
+  if (!room) return
+  const watching = room.members.filter((m) => m.screen && m.userId !== selfId() && watches(m.userId)).map((m) => m.userId)
+  const wanted = views.filter((v) => v.source !== Source.SCREEN || watching.includes(v.userId))
+  const key = JSON.stringify([wanted, watching])
+  if (key === lastViews) return
   lastViews = key
-  gateway.notify({ case: 'setViews', value: { views: views as unknown as View[] } })
+  gateway.notify({ case: 'setViews', value: { views: wanted as unknown as View[], watching } })
+}
+
+/** Room owner only: mutes a member for everyone, removes them, or hands the room over. */
+export async function moderate(userId: string, action: ModerateAction) {
+  try {
+    await gateway.request({ case: 'moderate', value: { userId, action } })
+  } catch (error) {
+    notifications.show({ color: 'red', title: t().rooms.actionFailed, message: describeError(error) })
+  }
 }
 
 function describeMediaError(error: unknown): string {
@@ -445,13 +613,56 @@ gateway.on('speaking', ({ userId, speaking }) => set((s) => ({ speaking: { ...s.
 
 gateway.on('pings', ({ rttMs }) => set((s) => ({ pings: { ...rttMs, [selfId()]: s.pings[selfId()] ?? 0 } })))
 
+// What was last known of the current room, to tell what changed.
+let present = new Set<string>()
+let wasSilenced = false
+let wasOwner = false
+
 gateway.on('roomUpserted', ({ room }) => {
-  if (room?.id === get().roomId) void refreshCodecs()
+  if (!room || room.id !== get().roomId) return
+  void refreshCodecs()
+
+  const now = new Set(room.members.map((m) => m.userId))
+  // Not while this side is reconnecting: everyone else stayed where they were.
+  if (now.has(selfId())) {
+    if (!get().deafened) {
+      if ([...now].some((id) => !present.has(id))) play('join')
+      else if ([...present].some((id) => !now.has(id))) play('leave')
+    }
+    present = now
+
+    const silenced = memberOf(room, selfId())?.serverMuted ?? false
+    if (silenced !== wasSilenced) {
+      wasSilenced = silenced
+      applyGate()
+      play(silenced ? 'mute' : 'unmute')
+      notifications.show({
+        color: silenced ? 'yellow' : 'teal',
+        message: silenced ? t().voice.mutedByOwner : t().voice.unmutedByOwner,
+      })
+    }
+    const owner = room.ownerId === selfId()
+    if (owner && !wasOwner) notifications.show({ color: 'teal', message: t().voice.nowOwner })
+    wasOwner = owner
+  }
+
+  // A choice to watch, or not to, is about one share and ends with it.
+  const sharing = new Set(room.members.filter((m) => m.screen).map((m) => m.userId))
+  const { watching } = get()
+  if (Object.keys(watching).some((id) => !sharing.has(id))) {
+    set({ watching: Object.fromEntries(Object.entries(watching).filter(([id]) => sharing.has(id))) })
+  }
+  sendViews()
 })
 
-gateway.on('evicted', () => {
+gateway.on('evicted', ({ code }) => {
+  play('leave')
   cleanup()
-  notifications.show({ title: t().voice.leftTitle, message: t().voice.leftText })
+  if (code === EvictReason.REMOVED) {
+    notifications.show({ color: 'yellow', title: t().voice.removedTitle, message: t().voice.removedText })
+  } else {
+    notifications.show({ title: t().voice.leftTitle, message: t().voice.leftText })
+  }
 })
 
 // The server forgets members whose socket drops; get back in on reconnect.
@@ -470,20 +681,26 @@ gateway.on('snapshot', async () => {
   if (!roomId) return
   try {
     const reply = await gateway.request({ case: 'joinRoom', value: { roomId, password, media: mediaState() } })
-    if (reply.case === 'roomJoined' && get().roomId === roomId) startMedia()
+    if (reply.case === 'roomJoined' && reply.value.room && get().roomId === roomId) {
+      applyRoomSetup(reply.value.room, reply.value.iceServers)
+      startMedia()
+      applyGate()
+      sendViews()
+    }
   } catch (error) {
     cleanup()
-    const gone = error instanceof RequestError && error.code === ErrorCode.ROOM_NOT_FOUND
+    const code = error instanceof RequestError ? error.code : null
     notifications.show({
       color: 'yellow',
       title: t().voice.lostTitle,
-      message: gone ? t().voice.lostText : describeError(error),
+      message: code === ErrorCode.ROOM_NOT_FOUND ? t().voice.lostText : describeError(error),
     })
   }
 })
 
 // Live settings changes.
 useSettings.subscribe((now, before) => {
+  if (now.autoWatch !== before.autoWatch) sendViews()
   if (!mic) return
   if (
     now.inputDevice !== before.inputDevice ||

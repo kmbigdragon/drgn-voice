@@ -14,6 +14,18 @@ export type RemoteMedia = Partial<Record<'microphone' | 'camera' | 'screen' | 's
 
 export type LinkState = 'connecting' | 'connected' | 'failed'
 
+/** End-to-end encryption of a room's media, attached to every track. */
+export interface FrameCrypto {
+  encrypt(sender: RTCRtpSender, kind: 'audio' | 'video'): void
+  decrypt(receiver: RTCRtpReceiver, kind: 'audio' | 'video'): void
+}
+
+export type LinkOptions = {
+  /** Relays for networks that block the media port. */
+  iceServers?: RTCIceServer[]
+  crypto?: FrameCrypto | null
+}
+
 type VideoSource = Source.CAMERA | Source.SCREEN
 
 const MIC_BITRATE = 64_000
@@ -33,8 +45,8 @@ export class MediaLink {
   onRemoteMedia: (media: Map<string, RemoteMedia>) => void = () => {}
   onState: (state: LinkState) => void = () => {}
 
-  private pub = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
-  private sub = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
+  private pub: RTCPeerConnection
+  private sub: RTCPeerConnection
   private lines: Record<Source.MICROPHONE | Source.CAMERA | Source.SCREEN | Source.SCREEN_AUDIO, RTCRtpTransceiver>
   private plans = new Map<VideoSource, { layers: LayerPlan[]; codec: VideoCodec }>()
   private demand = new Map<VideoSource, Set<string>>()
@@ -46,7 +58,9 @@ export class MediaLink {
   private boostPending = false
   private boostTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor() {
+  constructor({ iceServers = [], crypto }: LinkOptions = {}) {
+    this.pub = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers })
+    this.sub = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers })
     const sendonly = 'sendonly' as const
     this.lines = {
       [Source.MICROPHONE]: this.pub.addTransceiver('audio', {
@@ -63,6 +77,14 @@ export class MediaLink {
     const codecs = videoCodecPreferences()
     for (const line of [this.lines[Source.CAMERA], this.lines[Source.SCREEN]]) {
       if (codecs.length) line.setCodecPreferences(codecs)
+    }
+    if (crypto) {
+      // Attached before anything is negotiated, so not one frame leaves or
+      // arrives in the clear.
+      for (const line of Object.values(this.lines)) {
+        crypto.encrypt(line.sender, line.receiver.track.kind as 'audio' | 'video')
+      }
+      this.sub.ontrack = ({ receiver, track }) => crypto.decrypt(receiver, track.kind as 'audio' | 'video')
     }
     this.pub.onconnectionstatechange = () => this.updateState()
     this.sub.onconnectionstatechange = () => this.updateState()

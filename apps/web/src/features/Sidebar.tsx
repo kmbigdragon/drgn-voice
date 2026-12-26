@@ -18,6 +18,7 @@ import {
   stopScreenShare,
   useCurrentRoom,
   useSelfId,
+  useServerMuted,
   useVoice,
 } from '../stores/voice'
 import { ChangeSourceButton, DeafenButton, MuteButton, SettingsButton } from './controls'
@@ -135,6 +136,7 @@ function UserPanel() {
   const speaking = useVoice((s) => !!s.speaking[self])
   const inRoom = useVoice((s) => s.roomId !== null)
   const muted = useVoice((s) => s.muted || s.deafened)
+  const silenced = useServerMuted()
   const ptt = useSettings((s) => s.inputMode === 'ptt')
   const pttKey = useSettings((s) => s.pttKey)
   const T = useT()
@@ -142,6 +144,7 @@ function UserPanel() {
   let subtitle = status === 'online' ? T.sidebar.online : T.sidebar.connecting
   if (status === 'online' && inRoom) {
     if (muted) subtitle = T.sidebar.micOff
+    else if (silenced) subtitle = T.rooms.mutedByOwner
     else if (speaking) subtitle = T.sidebar.speaking
     else if (ptt) subtitle = T.sidebar.holdToTalk(keyLabel(pttKey, T))
   }
