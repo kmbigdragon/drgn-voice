@@ -23,5 +23,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Downloaded RNNoise sources and model, see native/voice-dsp/build.mjs
+# Downloaded sources and models, see the build.mjs next to them
 native/voice-dsp/.vendor
+native/deep-filter/.vendor
+native/deep-filter/target
+
+# End-to-end tests
+e2e/.server
+e2e/test-results
+e2e/playwright-report

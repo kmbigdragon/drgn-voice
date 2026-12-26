@@ -1,0 +1,29 @@
+[package]
+name = "deep-filter-wasm"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Fetched and patched by build.mjs.
+deep_filter = { path = ".vendor/libDF", default-features = false, features = ["tract"] }
+# The only release that has WebAssembly SIMD and still fits deep_filter; it
+# asks for ^0.21.4, but later ones changed what it uses.
+tract-core = "=0.21.6"
+tract-onnx = "=0.21.6"
+tract-pulse = "=0.21.6"
+tract-hir = "=0.21.6"
+rustfft = { version = "6", features = ["wasm_simd"] }
+ndarray = "0.15"
+# Only pulled in for layers that the model does not have, see src/lib.rs.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
