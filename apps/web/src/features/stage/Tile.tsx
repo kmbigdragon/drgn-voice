@@ -19,6 +19,7 @@ import { useSettings } from '../../stores/settings'
 import { changeScreenSource, setFocus, stopScreenShare, useCurrentRoom, useSelfId, useVoice, useWatching, watch } from '../../stores/voice'
 import { MemberControls } from '../rooms/MemberControls'
 import { MemberStatus, OwnerBadge } from '../rooms/RoomList'
+import { StreamLoading } from './Loading'
 import { closePopOut, popOut, usePopOuts } from './popout'
 import { formatStats, useVideoStats } from './useVideoStats'
 import { tileKey, useViewReport, type TileKind } from './views'
@@ -50,7 +51,7 @@ function TileAction({ label, onClick, children }: { label: string; onClick: (e: 
 }
 
 /** Stands in for a video that is not playing in this tile. */
-function Placeholder({ small, text, hint, children }: { small: boolean; text: string; hint?: string; children: ReactNode }) {
+function Placeholder({ small, text, hint, children }: { small: boolean; text: string; hint?: string; children?: ReactNode }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
       {!small && (
@@ -85,16 +86,32 @@ export function Tile({ member, kind, focused, size }: Props) {
   const watching = useWatching(member.userId)
   const active = kind === Source.CAMERA ? member.camera : member.screen && watching
   const poppedOut = usePopOuts((s) => key in s.windows)
-  const remoteTrack = !isSelf && active && !poppedOut ? receiver?.track : undefined
+  const voiceOnly = useVoice((s) => s.tunneled !== null)
+  const cutOff = voiceOnly || (!isSelf && member.voiceOnly)
+  const receiving = !isSelf && active && !poppedOut && !cutOff
+  const remoteTrack = receiving ? receiver?.track : undefined
   const track = localCamera ?? localScreen ?? remoteTrack
-  useViewReport(ref, member.userId, kind, focused, !isSelf && active && !poppedOut)
+  useViewReport(ref, member.userId, kind, focused, receiving)
 
   const screenSender = useVoice((s) => s.screenSender)
   const stats = useVideoStats(
     isSelf ? (isScreen ? (screenSender ?? undefined) : undefined) : receiver,
-    isScreen && (isSelf ? member.screen : active && !poppedOut),
+    isScreen && (isSelf ? member.screen : receiving),
   )
   const small = size.height < 150
+  const avatar = (
+    <div className="flex h-full items-center justify-center bg-tile">
+      <UserAvatar
+        name={member.username}
+        url={member.avatarUrl}
+        size={Math.max(40, Math.min(96, size.height / 3))}
+        className={`ring-4 ring-offset-4 ring-offset-tile transition-shadow duration-100 ${
+          speaking ? 'ring-teal-500' : 'ring-transparent'
+        }`}
+      />
+    </div>
+  )
+  const waiting = isScreen ? <StreamLoading name={member.username} small={small} /> : avatar
 
   const toggleFullscreen = (e: MouseEvent) => {
     e.stopPropagation()
@@ -117,7 +134,7 @@ export function Tile({ member, kind, focused, size }: Props) {
       onClick={() => setFocus(focused ? null : key)}
     >
       {track ? (
-        <VideoView track={track} mirror={!!localCamera} fit={isScreen ? 'contain' : 'cover'} />
+        <VideoView track={track} mirror={!!localCamera} fit={isScreen ? 'contain' : 'cover'} waiting={remoteTrack && waiting} />
       ) : isSelf && isScreen ? (
         <Placeholder small={small} text={T.stage.sharingTitle} hint={T.stage.previewOff}>
           {!small && (
@@ -138,6 +155,12 @@ export function Tile({ member, kind, focused, size }: Props) {
             {T.stage.popIn}
           </Button>
         </Placeholder>
+      ) : isScreen && cutOff ? (
+        <Placeholder
+          small={small}
+          text={T.stage.streaming(member.username)}
+          hint={voiceOnly ? T.controls.voiceOnly : T.stage.senderVoiceOnly(member.username)}
+        />
       ) : isScreen && !watching ? (
         <Placeholder small={small} text={T.stage.streaming(member.username)}>
           <Button
@@ -149,19 +172,10 @@ export function Tile({ member, kind, focused, size }: Props) {
           </Button>
         </Placeholder>
       ) : (
-        <div className="flex h-full items-center justify-center">
-          <UserAvatar
-            name={member.username}
-            url={member.avatarUrl}
-            size={Math.max(40, Math.min(96, size.height / 3))}
-            className={`ring-4 ring-offset-4 ring-offset-tile transition-shadow duration-100 ${
-              speaking ? 'ring-teal-500' : 'ring-transparent'
-            }`}
-          />
-        </div>
+        waiting
       )}
 
-      {stats && !small && (
+      {stats && stats.width > 0 && !small && (
         <span data-stats className={`absolute top-2 left-2 px-2 py-0.5 text-[11px] font-medium tabular-nums ${chip}`}>
           {formatStats(stats, T)}
         </span>
@@ -175,7 +189,7 @@ export function Tile({ member, kind, focused, size }: Props) {
         </span>
         {!isScreen && owner && <OwnerBadge />}
         {!isScreen && <MemberStatus member={member} className="text-white/80" />}
-        {!isScreen && !small && <PingText ms={ping} className="text-white/80!" />}
+        {!isScreen && !small && <PingText ms={ping} route={member.voiceOnly ? 'tunnel' : undefined} className="text-white/80!" />}
       </div>
 
       <div

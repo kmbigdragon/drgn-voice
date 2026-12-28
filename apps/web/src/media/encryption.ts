@@ -2,7 +2,7 @@
 // a worker, between the codec and the network (RTCRtpScriptTransform).
 
 import type { FrameCrypto } from '@drgn/core/media/link'
-import type { FrameKind } from '@drgn/core/media/e2ee'
+import { FrameDecryptor, FrameEncryptor, type FrameKind } from '@drgn/core/media/e2ee'
 
 export type TransformOptions = { role: 'encrypt' | 'decrypt'; kind: FrameKind; key: Uint8Array<ArrayBuffer> }
 
@@ -34,6 +34,10 @@ export class RoomCrypto implements FrameCrypto {
   decrypt(receiver: RTCRtpReceiver, kind: FrameKind) {
     receiver.transform = this.transform('decrypt', kind)
   }
+
+  /** For voices that take the tunnel, which look the same as those over WebRTC. */
+  voiceEncryptor = () => new FrameEncryptor(this.key, 'audio')
+  voiceDecryptor = () => new FrameDecryptor(this.key, 'audio')
 
   close() {
     this.worker.terminate()

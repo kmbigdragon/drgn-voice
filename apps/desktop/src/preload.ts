@@ -87,6 +87,7 @@ if (location.protocol === 'file:') {
       return remove
     },
     installUpdate: () => ipcRenderer.send('update:install'),
+    idleSeconds: () => ipcRenderer.invoke('idle:seconds'),
     ...(hasCapture && { capture: nativeCapture() }),
   }
   contextBridge.exposeInMainWorld('drgnDesktop', bridge)

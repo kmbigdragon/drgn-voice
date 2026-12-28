@@ -10,7 +10,7 @@
     "build:desktop": "pnpm --filter @drgn/desktop dist",
     "typecheck": "pnpm -r typecheck",
     "lint": "oxlint apps packages e2e",
-    "test": "pnpm --filter @drgn/core test",
+    "test": "pnpm -r test",
     "e2e": "pnpm --filter @drgn/e2e e2e",
     "proto": "pnpm --filter @drgn/core proto",
     "dsp": "node native/voice-dsp/build.mjs",

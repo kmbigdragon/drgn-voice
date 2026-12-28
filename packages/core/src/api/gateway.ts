@@ -108,9 +108,12 @@ class Gateway {
     })
   }
 
-  /** Sends a message that needs no reply. Dropped while offline. */
-  notify(body: ClientBody) {
-    if (this.socket?.readyState === WebSocket.OPEN) {
+  /**
+   * Sends a message that needs no reply. Dropped while offline, or when more
+   * than `backlog` bytes are still waiting to be sent.
+   */
+  notify(body: ClientBody, backlog = Infinity) {
+    if (this.socket?.readyState === WebSocket.OPEN && this.socket.bufferedAmount <= backlog) {
       this.socket.send(toBinary(ClientFrameSchema, create(ClientFrameSchema, { body })))
     }
   }

@@ -1,4 +1,4 @@
-import { expect, roomName, test } from '../app.ts'
+import { expect, roomName, tapWire, test } from '../app.ts'
 
 test('a shared screen is received only while someone watches', async ({ user }) => {
   const [alice, bob] = [await user('Alice'), await user('Bob')]
@@ -57,4 +57,24 @@ test('the camera, plain and with a blurred background', async ({ user }) => {
   await bob.seesVideo()
   // Segmentation must not talk to anyone but our own server.
   expect(requests.filter((url) => !/^(http:\/\/localhost:8099\/|blob:|data:)/.test(url))).toEqual([])
+})
+
+test('a stream that has no picture yet says so instead of staying black', async ({ user }) => {
+  const [alice, bob] = [await user('Alice'), await user('Bob')]
+  const wire = await tapWire(bob.page)
+  const room = roomName('Loading')
+  await alice.createRoom(room)
+  await bob.pickRoom(room)
+  await bob.connected()
+  await alice.shareScreen()
+
+  // ClientFrame.set_views: without it the server sends no video.
+  wire.hold(9)
+  await bob.page.getByRole('button', { name: 'Watch stream' }).click()
+  const loading = bob.page.getByText(`Loading ${alice.name}'s stream…`)
+  await expect(loading).toBeVisible()
+  await expect(bob.page.getByText('No picture yet.', { exact: false })).toBeVisible()
+  wire.release()
+  await bob.seesVideo()
+  await expect(loading).toHaveCount(0)
 })

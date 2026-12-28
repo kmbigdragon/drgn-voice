@@ -14,6 +14,9 @@ export type RemoteMedia = Partial<Record<'microphone' | 'camera' | 'screen' | 's
 
 export type LinkState = 'connecting' | 'connected' | 'failed'
 
+/** The way media takes: straight to the server, or through a relay where a network does not allow that. */
+export type Route = 'direct' | 'relay'
+
 /** End-to-end encryption of a room's media, attached to every track. */
 export interface FrameCrypto {
   encrypt(sender: RTCRtpSender, kind: 'audio' | 'video'): void
@@ -21,7 +24,7 @@ export interface FrameCrypto {
 }
 
 export type LinkOptions = {
-  /** Relays for networks that block the media port. */
+  /** Servers that help to connect where the media port cannot be reached. */
   iceServers?: RTCIceServer[]
   crypto?: FrameCrypto | null
 }
@@ -41,12 +44,43 @@ const BOOST_MAX_KBPS = 20000
 const BOOST_MIN_BPS = 2_500_000
 const BOOST_DELAY_MS = 1500
 
+/**
+ * Tells the server under which addresses this side of a connection can be
+ * reached, so that it can call here. A server behind a router without an open
+ * port has no other way to get through.
+ */
+class Addresses {
+  /** Kept until the server knows the connection they belong to. */
+  private held: string[] | null = []
+  private readonly subscriber: boolean
+
+  constructor(connection: RTCPeerConnection, subscriber: boolean) {
+    this.subscriber = subscriber
+    connection.onicecandidate = ({ candidate }) => {
+      if (!candidate?.candidate) return
+      if (this.held) this.held.push(candidate.candidate)
+      else this.send([candidate.candidate])
+    }
+  }
+
+  release() {
+    if (this.held?.length) this.send(this.held)
+    this.held = null
+  }
+
+  private send(candidates: string[]) {
+    gateway.notify({ case: 'iceCandidates', value: { subscriber: this.subscriber, candidates } })
+  }
+}
+
 export class MediaLink {
   onRemoteMedia: (media: Map<string, RemoteMedia>) => void = () => {}
   onState: (state: LinkState) => void = () => {}
 
   private pub: RTCPeerConnection
   private sub: RTCPeerConnection
+  private pubAddresses: Addresses
+  private subAddresses: Addresses
   private lines: Record<Source.MICROPHONE | Source.CAMERA | Source.SCREEN | Source.SCREEN_AUDIO, RTCRtpTransceiver>
   private plans = new Map<VideoSource, { layers: LayerPlan[]; codec: VideoCodec }>()
   private demand = new Map<VideoSource, Set<string>>()
@@ -61,6 +95,8 @@ export class MediaLink {
   constructor({ iceServers = [], crypto }: LinkOptions = {}) {
     this.pub = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers })
     this.sub = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers })
+    this.pubAddresses = new Addresses(this.pub, false)
+    this.subAddresses = new Addresses(this.sub, true)
     const sendonly = 'sendonly' as const
     this.lines = {
       [Source.MICROPHONE]: this.pub.addTransceiver('audio', {
@@ -90,6 +126,10 @@ export class MediaLink {
     this.sub.onconnectionstatechange = () => this.updateState()
   }
 
+  get connected() {
+    return this.state === 'connected'
+  }
+
   /** Negotiates the publisher connection; the subscriber one follows from the server. */
   start() {
     return this.serialize(() => this.negotiate(START_BITRATE_KBPS, false))
@@ -101,10 +141,12 @@ export class MediaLink {
     const sources: MessageInitShape<typeof PublishedSourceSchema>[] = Object.entries(this.lines).map(
       ([source, line]) => ({ mid: line.mid ?? '', source: Number(source) as Source }),
     )
-    const reply = await gateway.request({
+    const request = gateway.request({
       case: 'publisherOffer',
       value: { sdp: this.pub.localDescription!.sdp, sources, renegotiate },
     })
+    this.pubAddresses.release()
+    const reply = await request
     if (reply.case !== 'publisherAnswer' || this.closed) return
     const sdp = tunePublisherAnswer(
       reply.value.sdp,
@@ -232,7 +274,9 @@ export class MediaLink {
       const answer = await this.sub.createAnswer()
       answer.sdp = tuneSubscriberAnswer(answer.sdp!, sdp)
       await this.sub.setLocalDescription(answer)
-      await gateway.request({ case: 'subscriberAnswer', value: { sdp: answer.sdp, revision } })
+      const request = gateway.request({ case: 'subscriberAnswer', value: { sdp: answer.sdp, revision } })
+      this.subAddresses.release()
+      await request
       this.setSeats(seats)
     })
   }
@@ -252,18 +296,20 @@ export class MediaLink {
     this.onRemoteMedia(media)
   }
 
-  /** Round trip time of the media path in milliseconds. */
-  async rtt(): Promise<number | null> {
-    const seconds = (await this.selectedPair())?.currentRoundTripTime
-    return seconds === undefined ? null : Math.round(seconds * 1000)
+  /** Round trip time of the media path in milliseconds, and which way it goes. */
+  async rtt(): Promise<{ ms: number; route: Route } | null> {
+    const pair = await this.selectedPair()
+    if (pair?.currentRoundTripTime === undefined) return null
+    return { ms: Math.round(pair.currentRoundTripTime * 1000), route: pair.route }
   }
 
-  private async selectedPair(): Promise<RTCIceCandidatePairStats | undefined> {
+  private async selectedPair(): Promise<(RTCIceCandidatePairStats & { route: Route }) | undefined> {
     const stats = await this.pub.getStats()
     for (const report of stats.values()) {
-      if (report.type === 'transport' && report.selectedCandidatePairId) {
-        return stats.get(report.selectedCandidatePairId) as RTCIceCandidatePairStats | undefined
-      }
+      if (report.type !== 'transport' || !report.selectedCandidatePairId) continue
+      const pair = stats.get(report.selectedCandidatePairId) as RTCIceCandidatePairStats | undefined
+      const local = pair && (stats.get(pair.localCandidateId) as { candidateType?: string } | undefined)
+      return pair && { ...pair, route: local?.candidateType === 'relay' ? 'relay' : 'direct' }
     }
     return undefined
   }

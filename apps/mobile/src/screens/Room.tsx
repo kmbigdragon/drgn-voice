@@ -21,6 +21,7 @@ import { Avatar, IconButton, Label } from '../ui'
 import {
   flipCamera,
   leaveRoom,
+  reportActivity,
   toggleCamera,
   toggleDeafen,
   toggleLoudspeaker,
@@ -133,7 +134,7 @@ export function RoomScreen() {
   }
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} onTouchStart={reportActivity}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
         <View style={{ flex: 1 }}>
           <Label bold size={19} lines={1}>

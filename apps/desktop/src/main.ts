@@ -12,6 +12,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -373,6 +374,8 @@ function registerIpc() {
     takesInvites = true
     deliverInvite()
   })
+
+  ipcMain.handle('idle:seconds', (event) => (fromServer(event) ? powerMonitor.getSystemIdleTime() : 0))
 
   ipcMain.on('update:listen', (event) => {
     if (fromServer(event)) announceUpdate()

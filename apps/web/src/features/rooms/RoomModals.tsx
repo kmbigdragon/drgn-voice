@@ -5,7 +5,7 @@ import { IconDeviceDesktop, IconLock, IconShieldLock, IconVolume } from '@tabler
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { desktop, type Invite } from '@drgn/core/desktop'
 import type { Room } from '@drgn/core/proto/voice_pb'
-import { useSession } from '@drgn/core/session'
+import { findRoom, useSession } from '@drgn/core/session'
 import { UserAvatar } from '../../components/UserAvatar'
 import { t, useT } from '../../i18n'
 import { describeError } from '../../i18n/errors'
@@ -20,7 +20,7 @@ export function CreateRoomModal() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const form = useForm({
-    initialValues: { name: '', password: '', maxMembers: '' as number | string, encrypted: false },
+    initialValues: { name: '', password: '', maxMembers: '' as number | string, encrypted: false, hidden: false, removeInactive: true },
     validate: {
       name: (v) => {
         const n = [...v.trim()].length
@@ -37,11 +37,18 @@ export function CreateRoomModal() {
     setError('')
   }
 
-  const submit = form.onSubmit(async ({ name, password, maxMembers, encrypted }) => {
+  const submit = form.onSubmit(async ({ name, password, maxMembers, encrypted, hidden, removeInactive }) => {
     setLoading(true)
     setError('')
     try {
-      await createRoom({ name: name.trim(), password, maxMembers: Number(maxMembers) || 0, encrypted })
+      await createRoom({
+        name: name.trim(),
+        password,
+        maxMembers: Number(maxMembers) || 0,
+        encrypted,
+        hidden,
+        keepInactive: !removeInactive,
+      })
       close()
       openUi({ navOpen: false })
     } catch (e) {
@@ -75,6 +82,16 @@ export function CreateRoomModal() {
             allowNegative={false}
             max={1000}
             {...form.getInputProps('maxMembers')}
+          />
+          <Switch
+            label={T.rooms.hidden}
+            description={T.rooms.hiddenHint}
+            {...form.getInputProps('hidden', { type: 'checkbox' })}
+          />
+          <Switch
+            label={T.rooms.removeInactive}
+            description={T.rooms.removeInactiveHint}
+            {...form.getInputProps('removeInactive', { type: 'checkbox' })}
           />
           <Switch
             label={T.createRoom.encrypt}
@@ -271,17 +288,29 @@ export function InviteModal() {
   const T = useT()
   const close = () => openUi({ invite: null })
 
-  // Once the room list has arrived: a code nobody uses is reported, and an
-  // invite to the room we are already in needs no answer.
+  // Once the room list has arrived: hidden rooms are asked for, a code nobody
+  // uses is reported, and an invite to the room we are already in needs no answer.
+  const known = room?.id
   useEffect(() => {
     if (!code || !online) return
-    if (!room) {
-      notifications.show({ color: 'yellow', title: t().joinRoom.notFoundTitle, message: t().joinRoom.notFound(code) })
-      openUi({ invite: null })
-    } else if (myRoom === room.id) {
+    if (known) {
+      if (myRoom === known) openUi({ invite: null })
+      return
+    }
+    let current = true
+    const giveUp = (message: string) => {
+      if (!current) return
+      notifications.show({ color: 'yellow', title: t().joinRoom.notFoundTitle, message })
       openUi({ invite: null })
     }
-  }, [code, online, room, myRoom])
+    findRoom(code).then(
+      (found) => found || giveUp(t().joinRoom.notFound(code)),
+      (error) => giveUp(describeError(error)),
+    )
+    return () => {
+      current = false
+    }
+  }, [code, online, known, myRoom])
 
   return (
     <Modal opened={!!invite && online && !!room && myRoom !== room.id} onClose={close} title={T.joinRoom.invited} centered>

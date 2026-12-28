@@ -1,13 +1,13 @@
 import { create } from 'zustand'
-import { gateway, type GatewayStatus } from './api/gateway'
+import { gateway, RequestError, type GatewayStatus } from './api/gateway'
 import * as auth from './api/auth'
-import type { Room } from './proto/voice_pb'
+import { ErrorCode, type Room } from './proto/voice_pb'
 
 type SessionStore = {
   phase: 'loading' | 'signed-out' | 'ready'
   account: auth.Account | null
   status: GatewayStatus
-  /** All rooms, oldest first. */
+  /** All rooms this user may see, oldest first. Hidden ones are among them once their code was looked up. */
   rooms: Room[]
   signedIn: (account: auth.Account) => void
   signOut: () => Promise<void>
@@ -62,6 +62,21 @@ gateway.on('profileUpdated', ({ self }) => {
     account: s.account && self ? { ...s.account, username: self.username, avatarUrl: self.avatarUrl } : s.account,
   }))
 })
+
+/** The open room with a code, or null. Asks the server for the ones that are hidden. */
+export async function findRoom(code: string): Promise<Room | null> {
+  const listed = () => useSession.getState().rooms.find((r) => r.code === code) ?? null
+  const room = listed()
+  if (room) return room
+  try {
+    await gateway.request({ case: 'findRoom', value: { code } })
+  } catch (error) {
+    if (error instanceof RequestError && error.code === ErrorCode.ROOM_NOT_FOUND) return null
+    throw error
+  }
+  // It was added to the list before the reply came.
+  return listed()
+}
 
 let bootstrapped = false
 

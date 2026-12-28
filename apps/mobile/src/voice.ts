@@ -1,7 +1,7 @@
 // The call: joining and leaving, microphone, camera, and what others send.
 // The connections themselves are the shared MediaLink of packages/core.
 
-import { Alert } from 'react-native'
+import { Alert, AppState } from 'react-native'
 import InCallManager from 'react-native-incall-manager'
 import { mediaDevices, MediaStream, type MediaStreamTrack } from 'react-native-webrtc'
 import { create } from 'zustand'
@@ -54,6 +54,7 @@ const LEVEL_INTERVAL = 200
 const SPEAKING_LEVEL = 0.02
 const SPEAKING_HOLD = 400
 const RETRY_DELAY = 1500
+const ACTIVE_INTERVAL = 30_000
 const CAMERA = { width: 1280, height: 720, fps: 30 }
 
 let microphone: MediaStream | null = null
@@ -88,7 +89,7 @@ const setLoudspeaker = (on: boolean) => InCallManager.setForceSpeakerphoneOn((on
 const mediaState = () => {
   const { muted, deafened, noMicrophone, camera } = get()
   // Few phones decode AV1 in hardware, and doing without that drains them.
-  return { muted: muted || deafened || noMicrophone, deafened, camera: !!camera, screen: false, decodesAv1: false }
+  return { muted: muted || deafened || noMicrophone, deafened, camera: !!camera, screen: false, decodesAv1: false, reportsActivity: true }
 }
 
 type Request = Parameters<typeof gateway.request>[0]
@@ -177,7 +178,12 @@ function startMedia() {
     await current.start()
     sendViews()
   })().catch(retry)
-  timers = [setInterval(() => void ping(), PING_INTERVAL), setInterval(() => void checkLevel(), LEVEL_INTERVAL)]
+  timers = [
+    setInterval(() => void ping(), PING_INTERVAL),
+    setInterval(() => void checkLevel(), LEVEL_INTERVAL),
+    // Watching a stream takes no touches.
+    setInterval(() => get().watching && AppState.currentState === 'active' && reportActivity(), ACTIVE_INTERVAL),
+  ]
 }
 
 function stopMedia() {
@@ -189,11 +195,27 @@ function stopMedia() {
 }
 
 async function ping() {
-  const rtt = await link?.rtt().catch(() => null)
-  if (rtt == null) return
-  gateway.notify({ case: 'ping', value: { rttMs: Math.max(1, rtt) } })
-  set((s) => ({ pings: { ...s.pings, [selfId()]: Math.max(1, rtt) } }))
+  const measured = await link?.rtt().catch(() => null)
+  if (!measured) return
+  const rttMs = Math.max(1, measured.ms)
+  gateway.notify({ case: 'ping', value: { rttMs } })
+  set((s) => ({ pings: { ...s.pings, [selfId()]: rttMs } }))
 }
+
+let reported = 0
+
+/**
+ * Tells the server now and then that someone is there: rooms take out people
+ * who have been away for long.
+ */
+export function reportActivity() {
+  const now = Date.now()
+  if (!get().roomId || now - reported < ACTIVE_INTERVAL) return
+  reported = now
+  gateway.notify({ case: 'active', value: {} })
+}
+
+AppState.addEventListener('change', (state) => state === 'active' && reportActivity())
 
 let loudUntil = 0
 
@@ -333,7 +355,12 @@ gateway.on('roomUpserted', ({ room }) => {
 
 gateway.on('evicted', ({ code }) => {
   cleanup()
-  Alert.alert(code === EvictReason.REMOVED ? T.removed : T.otherDevice)
+  Alert.alert(code === EvictReason.REMOVED ? T.removed : code === EvictReason.INACTIVE ? T.wasAway : T.otherDevice)
+})
+
+gateway.on('inactivityWarning', ({ secondsLeft }) => {
+  reported = 0
+  Alert.alert(T.stillThere, T.leavingSoon(secondsLeft), [{ text: T.stillHere, onPress: reportActivity }])
 })
 
 // The server forgets members whose socket drops; get back in on reconnect.

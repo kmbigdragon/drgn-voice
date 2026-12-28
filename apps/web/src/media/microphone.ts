@@ -43,6 +43,9 @@ export function preloadMicrophone() {
   void loadDsp().catch(() => {})
 }
 
+/** 20 ms of what is said, and when it starts on a clock of 48 kHz. */
+export type VoiceSamples = { samples: Float32Array<ArrayBuffer>; timestamp: number }
+
 export class Microphone {
   /** The processed audio, ready to send. */
   readonly track: MediaStreamTrack
@@ -50,6 +53,7 @@ export class Microphone {
   onLevel: (db: number) => void = () => {}
   onDeviceLost: () => void = () => {}
 
+  private onSamples: ((voice: VoiceSamples) => void) | null = null
   private source: MediaStreamAudioSourceNode | null = null
   private raw: MediaStream | null = null
   private options: MicrophoneOptions
@@ -68,6 +72,7 @@ export class Microphone {
     node.port.onmessage = ({ data }) => {
       if (data.type === 'transmitting') this.onTransmitting(data.value)
       else if (data.type === 'level') this.onLevel(data.value)
+      else if (data.type === 'packet') this.onSamples?.(data)
     }
   }
 
@@ -114,6 +119,12 @@ export class Microphone {
     // A closed gate already outputs silence; disabling the capture as well
     // makes the browser's recording indicator honest.
     for (const track of this.raw?.getAudioTracks() ?? []) track.enabled = gate !== Gate.Closed || this.metering
+  }
+
+  /** Also hands over the sound itself while somebody speaks. Null ends that. */
+  record(onSamples: ((voice: VoiceSamples) => void) | null) {
+    this.onSamples = onSamples
+    this.node.port.postMessage({ type: 'record', enabled: !!onSamples })
   }
 
   private metering = false

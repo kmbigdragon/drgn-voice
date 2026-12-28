@@ -1,6 +1,7 @@
 import { Popover, Tooltip, UnstyledButton } from '@mantine/core'
 import {
   IconCrown,
+  IconEyeOff,
   IconHeadphonesOff,
   IconLock,
   IconMicrophoneOff,
@@ -62,6 +63,15 @@ export function OwnerBadge({ className = '' }: { className?: string }) {
   )
 }
 
+export function HiddenMark() {
+  const T = useT()
+  return (
+    <Tooltip label={T.rooms.hiddenHint}>
+      <IconEyeOff size={14} stroke={1.75} className="shrink-0 text-dim" aria-label={T.rooms.hidden} />
+    </Tooltip>
+  )
+}
+
 function MemberRow({ member, inMyRoom, owner }: { member: Member; inMyRoom: boolean; owner: boolean }) {
   const speaking = useVoice((s) => inMyRoom && !!s.speaking[member.userId])
   const ping = useVoice((s) => (inMyRoom ? s.pings[member.userId] : undefined))
@@ -87,7 +97,7 @@ function MemberRow({ member, inMyRoom, owner }: { member: Member; inMyRoom: bool
         {owner && <OwnerBadge />}
       </span>
       <MemberStatus member={member} />
-      {inMyRoom && <PingText ms={ping} className="text-[11px]" />}
+      {inMyRoom && <PingText ms={ping} route={member.voiceOnly ? 'tunnel' : undefined} className="text-[11px]" />}
     </UnstyledButton>
   )
 
@@ -120,7 +130,10 @@ function RoomItem({ room }: { room: Room }) {
         title={active ? undefined : full ? T.rooms.full : T.rooms.join}
       >
         <Icon size={18} stroke={1.75} className={`shrink-0 ${active ? '' : 'text-dim group-hover:text-fg'}`} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{room.name}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-sm font-medium">{room.name}</span>
+          {room.hidden && <HiddenMark />}
+        </span>
         {room.members.length > 0 && (
           <span className="rounded-full bg-hover px-1.5 text-[11px] font-medium text-dim tabular-nums">
             {room.members.length}

@@ -17,6 +17,7 @@ import { CreateRoomModal, InviteModal, JoinModal } from './rooms/RoomModals'
 import { useRoomUrl } from './rooms/roomUrl'
 import { SettingsModal } from './settings/SettingsModal'
 import { Sidebar } from './Sidebar'
+import { useActivity } from './useActivity'
 import { useDesktopEvents } from './useDesktopEvents'
 import { useShortcuts } from './useShortcuts'
 
@@ -28,6 +29,7 @@ export function Shell() {
   const T = useT()
   useShortcuts()
   useDesktopEvents()
+  useActivity()
   useRoomUrl()
 
   return (

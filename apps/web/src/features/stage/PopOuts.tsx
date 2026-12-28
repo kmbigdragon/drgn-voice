@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Source } from '@drgn/core/proto/voice_pb'
 import { useT } from '../../i18n'
 import { useCurrentRoom, useVoice, useWatching } from '../../stores/voice'
+import { StreamLoading } from './Loading'
 import { closePopOut, usePopOuts } from './popout'
 import { useViewReport, type TileKind } from './views'
 import { VideoView } from './VideoView'
@@ -31,6 +32,7 @@ function PopOut({ id, popup }: { id: string; popup: Window }) {
   const watching = useWatching(userId)
   const active = kind === Source.CAMERA ? !!member?.camera : !!member?.screen && watching
   const T = useT()
+  const waiting = <StreamLoading name={member?.username ?? ''} />
   useViewReport(ref, userId, kind, true, active)
 
   // The share ended, or this side left the room.
@@ -45,7 +47,7 @@ function PopOut({ id, popup }: { id: string; popup: Window }) {
 
   return createPortal(
     <div ref={ref} className="group relative h-dvh w-dvw bg-black" onDoubleClick={toggleFullscreen}>
-      {track && <VideoView track={track} fit="contain" />}
+      {track ? <VideoView track={track} fit="contain" waiting={waiting} /> : waiting}
       <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-lg bg-black/55 px-2 py-1 text-[13px] font-medium text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
         {kind === Source.SCREEN && <IconScreenShare size={14} />}
         {member?.username}

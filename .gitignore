@@ -23,6 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 
+.gradle
+
 # Downloaded sources and models, see the build.mjs next to them
 native/voice-dsp/.vendor
 native/deep-filter/.vendor

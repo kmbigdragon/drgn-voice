@@ -6,6 +6,8 @@ import { roomLink } from '../../stores/route'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
 import { setFocus, useCurrentRoom, useRoomInvite, useSelfId, useVoice, useWatching } from '../../stores/voice'
 import { CameraButton, ChangeSourceButton, DeafenButton, LeaveButton, MuteButton, ScreenButton, SettingsButton } from '../controls'
+import { HiddenMark } from '../rooms/RoomList'
+import { RoomSettings } from '../rooms/RoomSettings'
 import { fitTiles, useTileArea } from './layout'
 import { Tile } from './Tile'
 import { tileKey, type TileKind } from './views'
@@ -51,6 +53,8 @@ export function Stage() {
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5">
         <span className="text-dim">{room.locked ? <IconLock size={18} stroke={1.75} /> : <IconVolume size={18} stroke={1.75} />}</span>
         <h1 className="truncate text-[15px] font-semibold">{room.name}</h1>
+        {room.hidden && <HiddenMark />}
+        {room.ownerId === self && <RoomSettings room={room} />}
         {room.locked && (
           <Tooltip label={T.stage.hasPassword}>
             <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">{T.stage.private}</span>

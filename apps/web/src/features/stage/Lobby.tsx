@@ -1,15 +1,16 @@
-import { Avatar, Button, TextInput, Tooltip } from '@mantine/core'
-import { IconArrowRight, IconHash, IconLock, IconPlus, IconShieldLock, IconVolume } from '@tabler/icons-react'
+import { Avatar, Button, CloseButton, TextInput, Tooltip } from '@mantine/core'
+import { IconArrowRight, IconHash, IconLock, IconMoon, IconPlus, IconShieldLock, IconVolume } from '@tabler/icons-react'
 import { useState } from 'react'
 import { DragonMark } from '../../components/Logo'
 import { UserAvatar } from '../../components/UserAvatar'
 import type { Room } from '@drgn/core/proto/voice_pb'
-import { useSession } from '@drgn/core/session'
+import { findRoom, useSession } from '@drgn/core/session'
 import { useT } from '../../i18n'
+import { describeError } from '../../i18n/errors'
 import { readInvite } from '../../stores/route'
 import { openUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
-import { LiveBadge } from '../rooms/RoomList'
+import { HiddenMark, LiveBadge } from '../rooms/RoomList'
 import { isFull, requestJoin } from '../rooms/actions'
 
 /** Joins a room by its code, or by a pasted room link. */
@@ -17,16 +18,24 @@ function JoinByCode({ disabled }: { disabled: boolean }) {
   const T = useT()
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
+  const [looking, setLooking] = useState(false)
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     const invite = readInvite(value)
     if (!invite) return setError(T.lobby.codeInvalid)
-    const room = useSession.getState().rooms.find((r) => r.code === invite.code)
-    if (!room) return setError(T.lobby.codeNotFound)
-    setError('')
-    setValue('')
-    void requestJoin(room.id, invite.key)
+    setLooking(true)
+    try {
+      const room = await findRoom(invite.code)
+      if (!room) return setError(T.lobby.codeNotFound)
+      setError('')
+      setValue('')
+      void requestJoin(room.id, invite.key)
+    } catch (e) {
+      setError(describeError(e))
+    } finally {
+      setLooking(false)
+    }
   }
 
   return (
@@ -46,7 +55,7 @@ function JoinByCode({ disabled }: { disabled: boolean }) {
         classNames={{ input: 'font-mono tracking-wide placeholder:font-sans placeholder:tracking-normal' }}
         className="w-60"
       />
-      <Button type="submit" variant="default" disabled={disabled || !value.trim()}>
+      <Button type="submit" variant="default" loading={looking} disabled={disabled || !value.trim()}>
         {T.lobby.joinByCode}
       </Button>
     </form>
@@ -78,6 +87,7 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-semibold">{room.name}</span>
+            {room.hidden && <HiddenMark />}
             {live && <LiveBadge />}
           </div>
           <div className="text-xs text-dim">
@@ -114,6 +124,35 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
   )
 }
 
+/** For someone who comes back to the computer after being taken out of a room. */
+function AwayNotice() {
+  const away = useVoice((s) => s.away)
+  const T = useT()
+  if (!away) return null
+  const dismiss = () => useVoice.setState({ away: null })
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-raised p-4 shadow-xs" role="status">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-700 dark:text-amber-400">
+        <IconMoon size={20} stroke={1.75} />
+      </span>
+      <div className="min-w-48 flex-1">
+        <p className="font-semibold">{T.lobby.awayTitle}</p>
+        <p className="text-sm text-dim">{T.lobby.awayText}</p>
+      </div>
+      <Button
+        size="sm"
+        onClick={() => {
+          dismiss()
+          openUi({ invite: away })
+        }}
+      >
+        {T.lobby.goBack}
+      </Button>
+      <CloseButton onClick={dismiss} aria-label={T.lobby.dismiss} />
+    </div>
+  )
+}
+
 export function Lobby() {
   const rooms = useSession((s) => s.rooms)
   const account = useSession((s) => s.account)
@@ -134,6 +173,8 @@ export function Lobby() {
             </Button>
           </div>
         </div>
+
+        <AwayNotice />
 
         {rooms.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">

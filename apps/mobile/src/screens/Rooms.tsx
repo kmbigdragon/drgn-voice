@@ -1,10 +1,10 @@
 import IconLock from '@tabler/icons-react-native/IconLock'
 import IconLogout from '@tabler/icons-react-native/IconLogout'
 import IconUsers from '@tabler/icons-react-native/IconUsers'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, FlatList, Pressable, View } from 'react-native'
 import type { Room } from '@drgn/core/proto/voice_pb'
-import { useSession } from '@drgn/core/session'
+import { findRoom, useSession } from '@drgn/core/session'
 import { useColors } from '../colors'
 import { readCode, useInvite } from '../invite'
 import { describe, T } from '../strings'
@@ -135,6 +135,23 @@ export function RoomsScreen() {
   const asked = rooms.find((r) => r.id === asking)
   const closeInvite = () => useInvite.setState({ code: null })
 
+  // Hidden rooms are not in the list until the server is asked for them.
+  const [missing, setMissing] = useState<{ code: string; reason: string } | null>(null)
+  const known = !!invited
+  useEffect(() => {
+    if (!invite || !online || known) return
+    let current = true
+    const giveUp = (reason: string) => current && setMissing({ code: invite, reason })
+    findRoom(invite).then(
+      (found) => found || giveUp(T.codeNotFound(invite)),
+      (error) => giveUp(describe(error)),
+    )
+    return () => {
+      current = false
+      setMissing(null)
+    }
+  }, [invite, online, known])
+
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
@@ -182,9 +199,9 @@ export function RoomsScreen() {
         />
       )}
       {asked && <JoinSheet room={asked} onClose={() => setAsking(null)} />}
-      {invite && online && !invited && (
+      {!invited && missing && missing.code === invite && (
         <Sheet title={T.joinWithCode} onClose={closeInvite}>
-          <Label>{T.codeNotFound(invite)}</Label>
+          <Label>{missing.reason}</Label>
         </Sheet>
       )}
       {invited &&

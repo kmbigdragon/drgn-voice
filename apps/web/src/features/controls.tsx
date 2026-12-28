@@ -71,14 +71,16 @@ export function DeafenButton({ size = 'lg', icon = 20 }: Size) {
 
 export function CameraButton({ size = 'lg', icon = 20 }: Size) {
   const on = useVoice((s) => !!s.camera)
+  const blocked = useVoice((s) => s.tunneled !== null) && !on
   const T = useT().controls
   return (
-    <Tooltip label={on ? T.cameraOff : T.cameraOn}>
+    <Tooltip label={blocked ? T.voiceOnly : on ? T.cameraOff : T.cameraOn}>
       <ActionIcon
         size={size}
         variant={on ? 'light' : 'subtle'}
         color={on ? 'teal' : 'gray'}
         onClick={() => void (on ? stopCamera() : startCamera())}
+        disabled={blocked}
         aria-label={on ? T.cameraOff : T.cameraOn}
       >
         {on ? <IconVideo size={icon} stroke={1.75} /> : <IconVideoOff size={icon} stroke={1.75} />}
@@ -89,14 +91,16 @@ export function CameraButton({ size = 'lg', icon = 20 }: Size) {
 
 export function ScreenButton({ size = 'lg', icon = 20 }: Size) {
   const on = useVoice((s) => !!s.screen)
+  const blocked = useVoice((s) => s.tunneled !== null) && !on
   const T = useT().controls
   return (
-    <Tooltip label={on ? T.stopShare : T.shareScreen}>
+    <Tooltip label={blocked ? T.voiceOnly : on ? T.stopShare : T.shareScreen}>
       <ActionIcon
         size={size}
         variant={on ? 'light' : 'subtle'}
         color={on ? 'teal' : 'gray'}
         onClick={() => (on ? void stopScreenShare() : openUi({ screenShare: true }))}
+        disabled={blocked}
         aria-label={on ? T.stopShare : T.shareScreen}
       >
         {on ? <IconScreenShareOff size={icon} stroke={1.75} /> : <IconScreenShare size={icon} stroke={1.75} />}

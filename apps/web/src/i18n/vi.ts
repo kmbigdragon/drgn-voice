@@ -127,6 +127,7 @@ export const vi: Messages = {
     camera: 'Camera',
     screen: 'Màn hình',
     stop: 'Dừng',
+    voiceOnly: 'Chỉ có tiếng',
     phase: {
       idle: '',
       joining: 'Đang vào phòng…',
@@ -163,6 +164,11 @@ export const vi: Messages = {
     hasPassword: 'có mật khẩu',
     nobody: 'Đang trống',
     code: 'Mã phòng',
+    settings: 'Cài đặt phòng',
+    hidden: 'Phòng ẩn',
+    hiddenHint: 'Không hiện trong danh sách phòng. Chỉ người có mã hoặc link mời mới tìm thấy.',
+    removeInactive: 'Tự mời người AFK ra',
+    removeInactiveHint: 'Sau 15 phút không nói và không thao tác gì. Người đó được báo trước và có thể vào lại.',
   },
   lobby: {
     hello: (name) => `Xin chào, ${name}`,
@@ -176,6 +182,10 @@ export const vi: Messages = {
     joinByCode: 'Tham gia',
     codeInvalid: 'Mã gồm 6 chữ cái hoặc chữ số',
     codeNotFound: 'Không có phòng nào đang mở với mã này',
+    awayTitle: 'Bạn vừa AFK',
+    awayText: 'Bạn đã tự động rời phòng sau 15 phút không hoạt động.',
+    goBack: 'Vào lại phòng',
+    dismiss: 'Đóng',
   },
   createRoom: {
     title: 'Tạo phòng thoại',
@@ -228,6 +238,9 @@ export const vi: Messages = {
     watch: 'Xem stream',
     stopWatching: 'Ngừng xem',
     streaming: (name) => `${name} đang chia sẻ màn hình`,
+    loading: (name) => `Đang tải stream của ${name}…`,
+    loadingSlow: (name) => `Chưa nhận được hình. Có thể mạng của ${name} hoặc của bạn đang yếu.`,
+    senderVoiceOnly: (name) => `Mạng của ${name} hiện chỉ truyền được tiếng nên chưa có hình.`,
     popOut: 'Mở ra cửa sổ riêng',
     popIn: 'Đưa về cửa sổ này',
     poppedOut: 'Đang phát ở cửa sổ riêng',
@@ -237,6 +250,7 @@ export const vi: Messages = {
     encryptedHint: 'Giọng nói, camera và màn hình được mã hóa ngay trên máy bạn. Máy chủ không nghe hay xem được.',
   },
   controls: {
+    voiceOnly: 'Hiện chỉ truyền được tiếng vì không nối thẳng được tới máy chủ',
     noMic: 'Không có micro',
     mutedByOwner: 'Chủ phòng đã tắt tiếng bạn',
     unmute: 'Bật micro',
@@ -253,8 +267,16 @@ export const vi: Messages = {
   },
   ping: {
     tooltip: 'Độ trễ khứ hồi tới máy chủ',
+    route: {
+      direct: 'nối thẳng',
+      relay: 'qua trạm trung chuyển',
+      tunnel: 'đi đường vòng vì không nối thẳng được',
+    },
   },
   voice: {
+    tunnelTitle: 'Tạm thời chỉ có tiếng',
+    tunnelText:
+      'Không nối thẳng được tới máy chủ nên tiếng đang đi đường vòng. Camera và chia sẻ màn hình sẽ dùng lại được khi nối thẳng được, ví dụ khi đổi sang mạng khác.',
     micUnavailable: 'Không dùng được micro',
     micDenied: 'Trình duyệt đã chặn quyền micro. Bạn vẫn nghe được, hãy cấp quyền rồi vào lại phòng để nói.',
     micMissing: 'Không tìm thấy micro. Bạn vẫn nghe được mọi người.',
@@ -271,6 +293,9 @@ export const vi: Messages = {
     mutedByOwner: 'Chủ phòng đã tắt tiếng bạn. Tạm thời không ai nghe được bạn.',
     unmutedByOwner: 'Bạn nói lại được rồi.',
     nowOwner: 'Bạn là chủ phòng này rồi.',
+    inactiveTitle: 'Bạn còn đó không?',
+    inactiveText: (seconds) => `Bạn sẽ rời phòng sau ${seconds} giây nữa vì đã lâu không hoạt động.`,
+    stillHere: 'Tôi vẫn ở đây',
     lostTitle: 'Mất kết nối phòng',
     lostText: 'Phòng đã đóng khi bạn mất kết nối.',
     media: {

@@ -128,6 +128,7 @@ export const en = {
     camera: 'Camera',
     screen: 'Screen',
     stop: 'Stop',
+    voiceOnly: 'Voice only',
     phase: {
       idle: '',
       joining: 'Joining the room…',
@@ -164,6 +165,11 @@ export const en = {
     hasPassword: 'password',
     nobody: 'Empty',
     code: 'Room code',
+    settings: 'Room settings',
+    hidden: 'Hidden room',
+    hiddenHint: 'Not in the room list. Only people with the code or the invite link find it.',
+    removeInactive: 'Take out people who are away',
+    removeInactiveHint: 'After 15 minutes without talking or doing anything. They are warned first and can come back.',
   },
   lobby: {
     hello: (name: string) => `Hello, ${name}`,
@@ -177,6 +183,10 @@ export const en = {
     joinByCode: 'Join',
     codeInvalid: 'Codes have 6 letters or digits',
     codeNotFound: 'No open room has this code',
+    awayTitle: 'You were away',
+    awayText: 'You left the room automatically after 15 minutes without activity.',
+    goBack: 'Go back',
+    dismiss: 'Dismiss',
   },
   createRoom: {
     title: 'Create a voice room',
@@ -229,6 +239,9 @@ export const en = {
     watch: 'Watch stream',
     stopWatching: 'Stop watching',
     streaming: (name: string) => `${name} is sharing their screen`,
+    loading: (name: string) => `Loading ${name}'s stream…`,
+    loadingSlow: (name: string) => `No picture yet. The connection of ${name}, or yours, may be weak right now.`,
+    senderVoiceOnly: (name: string) => `The network of ${name} only lets voices through right now, so there is no picture.`,
     popOut: 'Open in its own window',
     popIn: 'Back to this window',
     poppedOut: 'Playing in its own window',
@@ -238,6 +251,7 @@ export const en = {
     encryptedHint: 'Voice, camera and screen are encrypted on your device. The server cannot hear or see them.',
   },
   controls: {
+    voiceOnly: 'Only voices get through right now: there is no direct connection to the server',
     noMic: 'No microphone',
     mutedByOwner: 'The room owner muted you',
     unmute: 'Unmute',
@@ -254,8 +268,16 @@ export const en = {
   },
   ping: {
     tooltip: 'Round trip to the server',
+    route: {
+      direct: 'connected directly',
+      relay: 'through a relay',
+      tunnel: 'by a detour, as there is no direct connection',
+    },
   },
   voice: {
+    tunnelTitle: 'Only voices for now',
+    tunnelText:
+      'There is no direct connection to the server, so voices take a detour. Camera and screen sharing come back once there is one, for example on another network.',
     micUnavailable: 'Microphone unavailable',
     micDenied: 'The browser blocked the microphone. You can still listen; allow it and rejoin to talk.',
     micMissing: 'No microphone found. You can still hear everyone.',
@@ -272,6 +294,9 @@ export const en = {
     mutedByOwner: 'The room owner muted you. Nobody can hear you for now.',
     unmutedByOwner: 'You can speak again.',
     nowOwner: 'You are now the owner of this room.',
+    inactiveTitle: 'Are you still there?',
+    inactiveText: (seconds: number) => `You will leave the room in ${seconds} seconds, as you have not done anything for a while.`,
+    stillHere: 'I am here',
     lostTitle: 'Lost the room',
     lostText: 'The room closed while you were disconnected.',
     media: {

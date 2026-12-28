@@ -29,6 +29,38 @@ class DeepFilter {
   }
 }
 
+const PACKET = 960 // 20 ms
+/** Packets sent on after the gate has closed, for the last sounds to fade. */
+const TAIL = 5
+
+/** Cuts what is said into packets for the voice tunnel, and leaves out silence. */
+class Recorder {
+  constructor(port) {
+    this.port = port
+    this.packet = new Float32Array(PACKET)
+    this.filled = 0
+    this.timestamp = 0
+    this.quiet = TAIL
+  }
+
+  add(block, transmitting) {
+    for (let at = 0; at < block.length; ) {
+      const part = block.subarray(at, at + PACKET - this.filled)
+      this.packet.set(part, this.filled)
+      at += part.length
+      this.filled += part.length
+      if (this.filled < PACKET) return
+      this.quiet = transmitting ? 0 : this.quiet + 1
+      if (this.quiet <= TAIL) {
+        this.port.postMessage({ type: 'packet', samples: this.packet, timestamp: this.timestamp }, [this.packet.buffer])
+        this.packet = new Float32Array(PACKET)
+      }
+      this.filled = 0
+      this.timestamp = (this.timestamp + PACKET) >>> 0
+    }
+  }
+}
+
 class VoiceProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super()
@@ -43,6 +75,7 @@ class VoiceProcessor extends AudioWorkletProcessor {
     this.metering = false
     this.sinceMeter = 0
     this.running = true
+    this.recorder = null
 
     this.port.onmessage = ({ data }) => {
       switch (data.type) {
@@ -54,6 +87,9 @@ class VoiceProcessor extends AudioWorkletProcessor {
           break
         case 'meter':
           this.metering = data.enabled
+          break
+        case 'record':
+          this.recorder = data.enabled ? new Recorder(this.port) : null
           break
         case 'stop':
           this.running = false
@@ -78,6 +114,7 @@ class VoiceProcessor extends AudioWorkletProcessor {
       this.transmitting = transmitting
       this.port.postMessage({ type: 'transmitting', value: transmitting })
     }
+    this.recorder?.add(output, transmitting)
     if (this.metering && (this.sinceMeter += samples) >= METER_INTERVAL) {
       this.sinceMeter = 0
       this.port.postMessage({ type: 'level', value: this.dsp.vd_level_db() })

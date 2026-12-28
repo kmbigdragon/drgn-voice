@@ -10,6 +10,8 @@ The backend lives in a separate repository: [drgn-voice-api](https://github.com/
 
 - Voice rooms that anyone can create, with an optional password. A room closes when its last member leaves.
 - Every room has a 6-character code (`[A-Za-z0-9]`) and a link, `/app/<code>`. Opening the link, or typing the code in the lobby, asks to join that room. The page behind the link can also hand it to the desktop app (`drgn://join/<code>`).
+- Hidden rooms, which are not in anyone's list. The code or the link leads to them, and whoever was in one keeps seeing it while it is open.
+- People who are away for 15 minutes are taken out of the room, after a warning. Each room can turn this off. See [Being away](#being-away).
 - Whoever creates a room owns it: they decide how many people fit, can mute someone for everyone or remove them, and can hand the room over.
 - End-to-end encrypted rooms, where the server forwards audio and video it cannot read. The key travels in the part of the invite link after `#`, which never reaches the server. See [Encryption](#encryption).
 - Push-to-talk on any key or mouse button, or voice activity with an adjustable threshold.
@@ -18,7 +20,7 @@ The backend lives in a separate repository: [drgn-voice-api](https://github.com/
 - Camera background blur or a background picture, also on the user's device.
 - A stream is received only by those who watch it. It can move to a window of its own or picture-in-picture, and its sound has a volume apart from the person's voice.
 - Short sounds when someone joins, leaves, mutes or starts sharing, with a switch to turn them off.
-- Calls that get through networks which block UDP, over the TURN server built into the backend.
+- Calls that get through networks which block UDP, over the TURN server built into the backend. Where no media connection is possible at all, voices still get through, over the WebSocket. See [Voice tunnel](#voice-tunnel).
 - Accounts with password reset, changing email and password, two-step sign-in with an authenticator app, a list of signed-in devices, and deletion.
 - Profile pictures: upload an image (cropped to a 256×256 square in the browser) or use any https image link, such as a CDN, Gravatar or GitHub.
 - English and Vietnamese interface. The first visit follows the browser language, and the choice is saved. Verification emails are sent in the language the interface was in.
@@ -121,6 +123,20 @@ What this does not hide from the server: who is in which room and when, names, w
 
 It needs a browser with `RTCRtpScriptTransform`. The mobile app cannot join encrypted rooms yet.
 
+## Voice tunnel
+
+When no media connection comes up within a few seconds, or one is lost, the web and desktop apps send and receive voices over the WebSocket instead (`apps/web/src/media/tunnel`). The panel then says "Voice only", as cameras and screen sharing need a media connection. The app keeps trying to get one in the background and switches back by itself.
+
+The voice is a little later than usual: a WebSocket stops while a lost packet is sent again, so 60 ms or more are kept in reserve, depending on the network. After a stop the voice hurries until it is on time again.
+
+It needs a browser with WebCodecs for Opus: Chrome and Edge, Firefox on computers, Safari from version 26. The mobile app cannot do it yet.
+
+## Being away
+
+Speaking, muting, moving the mouse or pressing a key in the app, and watching someone's stream all count as being there (`apps/web/src/features/useActivity.tsx`). After 14 minutes without any of it the app asks, with a sound, and a minute later the server takes the person out. The lobby then offers the way back. Whoever shares their screen stays.
+
+A web page cannot see what happens in other programs, so someone who plays a game and only listens in a browser tab is asked. The desktop app also looks at how long the keyboard and mouse have been idle, in any program. It passes on that number only, and only while in a room.
+
 ## Translations
 
 Strings live in `apps/web/src/i18n`: `en.ts` defines every key, and `vi.ts` must match its shape, so TypeScript reports any missing translation. Components read strings with the `useT()` hook. Code outside components (stores, notifications) calls `t()` when it needs the text. `@drgn/core` returns structured errors (`RequestError`, `ConnectionError`, password rule ids) rather than text, and the web app translates them in `i18n/errors.ts`.
@@ -134,7 +150,7 @@ To add a language: copy `vi.ts`, translate it, and register it in `i18n/index.ts
 | `pnpm build` | Type-checks and builds the web app into `apps/web/dist` |
 | `pnpm typecheck` | Type-checks all packages |
 | `pnpm lint` | oxlint |
-| `pnpm test` | Unit tests of `packages/core` |
+| `pnpm test` | Unit tests of `packages/core` and `apps/web` |
 | `pnpm e2e` | End-to-end tests in a browser (needs Go and the backend repository, see [e2e](e2e/README.md)) |
 | `pnpm proto` | Regenerates `packages/core/src/proto/voice_pb.ts` from the backend's `voice.proto` (needs `protoc`) |
 | `pnpm dsp` | Rebuilds the audio filter to WebAssembly (needs Emscripten `emcc`); the output, `apps/web/src/media/dsp/voice-dsp.wasm`, is committed |

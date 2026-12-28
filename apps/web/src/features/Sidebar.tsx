@@ -53,7 +53,9 @@ function SignalBars({ ms, connected }: { ms: number | undefined; connected: bool
   )
 }
 
-function PanelToggle({ active, icon, label, onClick }: { active: boolean; icon: ReactNode; label: string; onClick: () => void }) {
+type PanelToggleProps = { active: boolean; icon: ReactNode; label: string; onClick: () => void; disabled: boolean }
+
+function PanelToggle({ active, icon, label, onClick, disabled }: PanelToggleProps) {
   return (
     <Button
       variant={active ? 'light' : 'default'}
@@ -63,6 +65,7 @@ function PanelToggle({ active, icon, label, onClick }: { active: boolean; icon: 
       fullWidth
       leftSection={icon}
       onClick={onClick}
+      disabled={disabled}
       className="font-medium"
     >
       {label}
@@ -76,28 +79,31 @@ function VoicePanel() {
   const ping = useVoice((s) => s.pings[self])
   const camera = useVoice((s) => !!s.camera)
   const screen = useVoice((s) => !!s.screen)
+  const voiceOnly = useVoice((s) => s.tunneled !== null)
+  const route = useVoice((s) => s.route)
   const room = useCurrentRoom()
   const T = useT()
   if (!room || phase === 'idle') return null
   const connected = phase === 'connected'
+  const status = (
+    <span className={connected && !voiceOnly ? 'text-teal-700 dark:text-teal-400' : 'text-amber-600 dark:text-amber-400'}>
+      {voiceOnly ? T.sidebar.voiceOnly : T.sidebar.phase[phase]}
+    </span>
+  )
   return (
     <div className="mx-2 mb-2 rounded-xl border border-line bg-raised p-2.5 shadow-sm">
       <div className="flex items-center gap-2.5">
         <SignalBars ms={ping} connected={connected} />
         <div className="min-w-0 flex-1">
-          <div
-            className={`text-[13px] leading-tight font-semibold ${
-              connected ? 'text-teal-700 dark:text-teal-400' : 'text-amber-600 dark:text-amber-400'
-            }`}
-          >
-            {T.sidebar.phase[phase]}
+          <div className="text-[13px] leading-tight font-semibold">
+            {voiceOnly ? <Tooltip label={T.controls.voiceOnly}>{status}</Tooltip> : status}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-dim">
             <span className="truncate">{room.name}</span>
             {connected && ping !== undefined && (
               <>
                 <span className="opacity-50">·</span>
-                <PingText ms={ping} />
+                <PingText ms={ping} route={voiceOnly ? 'tunnel' : route} />
               </>
             )}
           </div>
@@ -114,6 +120,7 @@ function VoicePanel() {
           icon={camera ? <IconVideo size={16} stroke={1.75} /> : <IconVideoOff size={16} stroke={1.75} />}
           label={T.sidebar.camera}
           onClick={() => void (camera ? stopCamera() : startCamera())}
+          disabled={voiceOnly && !camera}
         />
         <div className="flex min-w-0 gap-1.5">
           <PanelToggle
@@ -121,6 +128,7 @@ function VoicePanel() {
             icon={screen ? <IconScreenShareOff size={16} stroke={1.75} /> : <IconScreenShare size={16} stroke={1.75} />}
             label={screen ? T.sidebar.stop : T.sidebar.screen}
             onClick={() => (screen ? void stopScreenShare() : openUi({ screenShare: true }))}
+            disabled={voiceOnly && !screen}
           />
           <ChangeSourceButton size={34} icon={16} variant="default" />
         </div>

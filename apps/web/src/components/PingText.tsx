@@ -1,4 +1,5 @@
 import { Tooltip } from '@mantine/core'
+import type { Route } from '@drgn/core/media/link'
 import { useT } from '../i18n'
 import { pingTone } from './ping'
 
@@ -9,11 +10,18 @@ const toneClass = {
   pending: 'text-dim',
 }
 
-export function PingText({ ms, className = '' }: { ms: number | undefined; className?: string }) {
+type Props = {
+  ms: number | undefined
+  /** Which way it was measured, where that is known: it explains most high numbers. */
+  route?: Route | 'tunnel' | null
+  className?: string
+}
+
+export function PingText({ ms, route, className = '' }: Props) {
   const T = useT()
   if (!ms) return null
   return (
-    <Tooltip label={T.ping.tooltip}>
+    <Tooltip label={route ? `${T.ping.tooltip}, ${T.ping.route[route]}` : T.ping.tooltip}>
       <span className={`shrink-0 text-xs font-medium tabular-nums ${toneClass[pingTone(ms)]} ${className}`}>{ms} ms</span>
     </Tooltip>
   )

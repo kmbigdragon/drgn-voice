@@ -24,13 +24,14 @@ export class User {
     this.email = email
   }
 
-  async createRoom(name: string, options: { password?: string; limit?: number; encrypted?: boolean } = {}) {
+  async createRoom(name: string, options: { password?: string; limit?: number; encrypted?: boolean; hidden?: boolean } = {}) {
     const { page } = this
     await page.getByRole('button', { name: 'Create room' }).first().click()
     const form = page.getByRole('dialog')
     await form.getByLabel('Room name').fill(name)
     if (options.password) await form.getByRole('textbox', { name: 'Password' }).fill(options.password)
     if (options.limit) await form.getByLabel('People allowed').fill(String(options.limit))
+    if (options.hidden) await form.getByRole('switch', { name: 'Hidden room' }).check({ force: true })
     if (options.encrypted) await form.getByRole('switch', { name: 'End-to-end encryption' }).check({ force: true })
     await form.getByRole('button', { name: 'Create and join' }).click()
     await this.connected()
@@ -81,6 +82,37 @@ export class User {
     await expect.poll(async () => (await this.received('video')).frames, { timeout: 25_000 }).toBeGreaterThan(before + 10)
   }
 
+  /** Waits until nothing but voices gets through. */
+  voiceOnly() {
+    return expect(this.page.getByText('Voice only', { exact: true })).toBeVisible({ timeout: 20_000 })
+  }
+
+  /** Waits until a voice can be heard on the page itself, whichever way it came. */
+  async playsVoice() {
+    await expect
+      .poll(
+        () =>
+          this.page.evaluate(async () => {
+            const context = new AudioContext()
+            const analyser = context.createAnalyser()
+            for (const { srcObject } of document.querySelectorAll('audio')) {
+              if (srcObject) context.createMediaStreamSource(srcObject as MediaStream).connect(analyser)
+            }
+            let loudest = 0
+            const samples = new Float32Array(analyser.fftSize)
+            for (const end = performance.now() + 1500; performance.now() < end; ) {
+              await new Promise((resolve) => setTimeout(resolve, 20))
+              analyser.getFloatTimeDomainData(samples)
+              loudest = Math.max(loudest, ...samples)
+            }
+            await context.close()
+            return loudest
+          }),
+        { timeout: 25_000 },
+      )
+      .toBeGreaterThan(0.02)
+  }
+
   /** Holds the push-to-talk key from now on. The fake microphone beeps once a second. */
   async talk() {
     await this.page.keyboard.down('KeyV')
@@ -93,25 +125,83 @@ export class User {
   }
 }
 
-export type ContextOptions = { relayOnly?: boolean }
+/** Frames of the wire protocol by their field number, for tests that hold some back or make up others. */
+export type Wire = {
+  /** Numbers of the messages the page has sent. */
+  sent: number[]
+  /** Holds back what the page sends under this number. */
+  hold: (field: number) => void
+  /** Lets it through again, starting with the last message held back. */
+  release: () => void
+  /** Hands the page a message as if the server had sent it. */
+  pretend: (field: number, body: number[]) => void
+}
 
-async function openPage(browser: Browser, { relayOnly = false }: ContextOptions): Promise<{ context: BrowserContext; page: Page }> {
+/** Stands between a page and the server. The page is loaded anew. */
+export async function tapWire(page: Page): Promise<Wire> {
+  // Every field of a frame that matters here is a message shorter than 128 bytes, or only its number is read.
+  const tag = (field: number) => (field < 16 ? [(field << 3) | 2] : [((field << 3) & 0x7f) | 2 | 0x80, field >> 4])
+  const fieldOf = (frame: Buffer) => {
+    // Requests start with their id.
+    let at = 0
+    if (frame[0] === 1 << 3) for (at = 2; frame[at - 1] & 0x80; ) at++
+    return frame[at] & 0x80 ? ((frame[at] & 0x7f) >> 3) | (frame[at + 1] << 4) : frame[at] >> 3
+  }
+  let holding = 0
+  let held: Buffer | null = null
+  let toServer: (frame: Buffer) => void = () => {}
+  let toPage: (frame: Buffer) => void = () => {}
+  const sent: number[] = []
+  await page.routeWebSocket(/^ws:/, (socket) => {
+    const server = socket.connectToServer()
+    toServer = (frame) => server.send(frame)
+    toPage = (frame) => socket.send(frame)
+    socket.onMessage((message) => {
+      const frame = Buffer.from(message)
+      const field = fieldOf(frame)
+      sent.push(field)
+      if (field === holding) held = frame
+      else server.send(message)
+    })
+  })
+  await page.reload()
+  return {
+    sent,
+    hold: (field) => (holding = field),
+    release: () => {
+      holding = 0
+      if (held) toServer(held)
+      held = null
+    },
+    pretend: (field, body) => toPage(Buffer.from([...tag(field), body.length, ...body])),
+  }
+}
+
+export type ContextOptions = {
+  /** Media only gets out over a TURN relay. */
+  relayOnly?: boolean
+  /** Media does not get out at all, until the page's `mediaBlocked` is set to false. */
+  mediaBlocked?: boolean
+}
+
+async function openPage(browser: Browser, { relayOnly = false, mediaBlocked = false }: ContextOptions): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     extraHTTPHeaders: { 'X-Forwarded-For': `10.${process.pid % 250}.${Math.floor(users / 250)}.${users % 250}` },
   })
-  await context.addInitScript((relayOnly) => {
+  await context.addInitScript(({ relayOnly, mediaBlocked }) => {
     // The fake microphone beeps, which is noise to the voice detection and the noise filter.
     const settings = { state: { inputMode: 'ptt', noiseSuppression: 'off' }, version: 1 }
     if (!localStorage.getItem('drgn-voice-settings')) localStorage.setItem('drgn-voice-settings', JSON.stringify(settings))
     const connections: RTCPeerConnection[] = []
-    Object.assign(window, { connections })
+    const state = Object.assign(window, { connections, mediaBlocked })
     window.RTCPeerConnection = class extends RTCPeerConnection {
       constructor(config: RTCConfiguration = {}) {
-        super(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config)
+        const relay = { ...config, iceTransportPolicy: 'relay' as const }
+        super(state.mediaBlocked ? { ...relay, iceServers: [] } : relayOnly ? relay : config)
         connections.push(this)
       }
     }
-  }, relayOnly)
+  }, { relayOnly, mediaBlocked })
   return { context, page: await context.newPage() }
 }
 

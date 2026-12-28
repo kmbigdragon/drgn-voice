@@ -3,7 +3,7 @@
 
 import { useSettings } from '../stores/settings'
 
-export type Sound = 'join' | 'leave' | 'mute' | 'unmute' | 'deafen' | 'undeafen'
+export type Sound = 'join' | 'leave' | 'mute' | 'unmute' | 'deafen' | 'undeafen' | 'attention'
 
 /** Notes of each sound: frequency in Hz, start and length in seconds. */
 const SOUNDS: Record<Sound, [frequency: number, start: number, length: number][]> = {
@@ -24,6 +24,12 @@ const SOUNDS: Record<Sound, [frequency: number, start: number, length: number][]
   undeafen: [
     [392, 0, 0.08],
     [587.33, 0.07, 0.12],
+  ],
+  attention: [
+    [659.25, 0, 0.18],
+    [880, 0.16, 0.18],
+    [659.25, 0.5, 0.18],
+    [880, 0.66, 0.3],
   ],
 }
 

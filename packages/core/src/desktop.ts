@@ -75,6 +75,8 @@ export interface DesktopBridge {
    */
   onUpdateReady?(listener: (version: string, manual: boolean) => void): () => void
   installUpdate?(): void
+  /** Seconds since the keyboard or mouse was last used, in any app. */
+  idleSeconds?(): Promise<number>
   /** Windows only. */
   readonly capture?: NativeCapture
 }

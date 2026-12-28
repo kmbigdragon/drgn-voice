@@ -69,3 +69,24 @@ test('media goes through the relay when nothing else gets through', async ({ use
   await bob.talk()
   await alice.hears()
 })
+
+// A server behind a router without an open port has to call the browser. That
+// it gets through is tested in the backend (internal/sfu/reach_test.go), with
+// emulated routers; this is the browser's part in it.
+test('the browser tells the server where to call it, for both connections', async ({ user }) => {
+  const alice = await user('Alice')
+  const told = { publisher: 0, subscriber: 0 }
+  alice.page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      const frame = Buffer.from(payload)
+      // ClientFrame.ice_candidates, field 14. Subscriber is its field 1.
+      if (frame[0] !== ((14 << 3) | 2) || !frame.includes('candidate:')) return
+      const body = frame[1] < 128 ? 2 : 3
+      told[frame[body] === 1 << 3 ? 'subscriber' : 'publisher']++
+    }),
+  )
+  await alice.page.reload()
+  await alice.createRoom(roomName('Called'))
+  await alice.connected()
+  await expect.poll(() => told.publisher > 0 && told.subscriber > 0).toBe(true)
+})
