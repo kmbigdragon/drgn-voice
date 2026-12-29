@@ -1,4 +1,5 @@
-import { Button, Group, Modal, SegmentedControl, Stack, Switch, Text } from '@mantine/core'
+import { Button, Group, Modal, SegmentedControl, Stack, Switch } from '@mantine/core'
+import { Field } from '../../components/Field'
 import { IconScreenShare } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { ScreenContent, ScreenOptions } from '@drgn/core/media/layers'
@@ -6,22 +7,7 @@ import { useT } from '../../i18n'
 import { useSettings } from '../../stores/settings'
 import { openUi, useUi } from '../../stores/ui'
 import { startScreenShare } from '../../stores/voice'
-
-function Field({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={500}>
-        {label}
-      </Text>
-      {children}
-      {description && (
-        <Text size="xs" c="dimmed">
-          {description}
-        </Text>
-      )}
-    </Stack>
-  )
-}
+import { CodecField, GpuField } from './EncoderFields'
 
 export function ScreenShareModal() {
   const opened = useUi((s) => s.screenShare)
@@ -57,7 +43,7 @@ export function ScreenShareModal() {
             ]}
           />
         </Field>
-        <Field label={T.frameRate} description={screen.fps > 60 ? T.fastHint : undefined}>
+        <Field label={T.frameRate} description={screen.fps > 60 ? T.fastHint(screen.fps) : undefined}>
           <SegmentedControl
             fullWidth
             value={String(screen.fps)}
@@ -65,6 +51,7 @@ export function ScreenShareModal() {
             data={[
               { label: '30 FPS', value: '30' },
               { label: '60 FPS', value: '60' },
+              { label: '90 FPS', value: '90' },
               { label: '120 FPS', value: '120' },
             ]}
           />
@@ -83,6 +70,8 @@ export function ScreenShareModal() {
             ]}
           />
         </Field>
+        <CodecField />
+        <GpuField />
         <Switch
           label={T.audio}
           description={T.audioHint}

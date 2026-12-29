@@ -104,7 +104,13 @@ test('a room shows how long it has been open, whatever the clock of the computer
   await expect(card.getByRole('timer')).toHaveText(/^0:\d\d$/)
   await bob.pickRoom(room)
   await bob.connected()
-  for (const { page } of [alice, bob]) await expect(page.getByRole('timer')).toHaveText(/^0:(0[5-9]|[1-5]\d)$/)
+  // In the list of rooms and on top of the room.
+  for (const { page } of [alice, bob]) {
+    const listed = page.getByRole('navigation').getByRole('button', { name: room })
+    for (const place of [listed, page.getByRole('main')]) {
+      await expect(place.getByRole('timer')).toHaveText(/^0:(0[5-9]|[1-5]\d)$/)
+    }
+  }
 })
 
 test('a page that stayed open brings in the new version of the app', async ({ user }) => {

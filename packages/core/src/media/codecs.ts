@@ -36,10 +36,9 @@ export function canDecodeAv1(): boolean {
   return (RTCRtpReceiver.getCapabilities('video')?.codecs ?? []).some(isAv1)
 }
 
-/** Whether the GPU encodes this codec at this size without breaking a sweat. */
-export async function encodesInHardware(codec: VideoCodec, width: number, height: number, fps: number, bitrate = 12_000_000) {
+async function encodingInfo(codec: VideoCodec, width: number, height: number, fps: number, bitrate: number) {
   try {
-    const info = await navigator.mediaCapabilities.encodingInfo({
+    return await navigator.mediaCapabilities.encodingInfo({
       type: 'webrtc',
       video: {
         // Without a profile, H.264 means Baseline, which browsers never give to the GPU.
@@ -47,10 +46,23 @@ export async function encodesInHardware(codec: VideoCodec, width: number, height
         width, height, framerate: fps, bitrate,
       },
     })
-    return info.supported && info.powerEfficient && info.smooth
   } catch {
-    return false
+    return null
   }
+}
+
+/** Whether the GPU encodes this codec at this size without breaking a sweat. */
+export async function encodesInHardware(codec: VideoCodec, width: number, height: number, fps: number, bitrate = 12_000_000) {
+  const info = await encodingInfo(codec, width, height, fps, bitrate)
+  return !!info && info.supported && info.powerEfficient && info.smooth
+}
+
+/** What encodes a codec on this computer. Null when nothing does. */
+export type Encoder = 'gpu' | 'cpu' | null
+
+export async function encoderOf(codec: VideoCodec, width: number, height: number, fps: number): Promise<Encoder> {
+  const info = await encodingInfo(codec, width, height, fps, 12_000_000)
+  return info?.supported ? (info.powerEfficient ? 'gpu' : 'cpu') : null
 }
 
 /**

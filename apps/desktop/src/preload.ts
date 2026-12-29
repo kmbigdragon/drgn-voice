@@ -88,6 +88,11 @@ if (location.protocol === 'file:') {
     },
     installUpdate: () => ipcRenderer.send('update:install'),
     idleSeconds: () => ipcRenderer.invoke('idle:seconds'),
+    gpu: {
+      state: () => ipcRenderer.invoke('gpu:state'),
+      choose: (mode) => ipcRenderer.invoke('gpu:choose', mode),
+      restart: () => ipcRenderer.send('gpu:restart'),
+    },
     ...(hasCapture && { capture: nativeCapture() }),
   }
   contextBridge.exposeInMainWorld('drgnDesktop', bridge)

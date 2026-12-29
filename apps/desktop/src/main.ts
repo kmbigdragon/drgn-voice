@@ -23,9 +23,10 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import path from 'node:path'
-import type { Invite, ShortcutAction } from '@drgn/core/desktop'
+import { GPU_MODES, type GpuMode, type Invite, type ShortcutAction } from '@drgn/core/desktop'
 import { ScreenCapture } from './capture'
 import { loadConfig, saveConfig, type Bounds } from './config'
+import { applyGpuMode, gpuState } from './gpu'
 import { inviteIn, parseLink, SCHEME } from './links'
 import { GlobalShortcuts, SHORTCUT_ACTIONS } from './shortcuts'
 import { text } from './strings'
@@ -62,6 +63,10 @@ let pickSeq = 0
 const pendingPicks = new Map<number, (pick: PickedSource) => void>()
 
 const shortcuts = new GlobalShortcuts((shortcut) => win?.webContents.send('shortcut', shortcut))
+// The engine reads this once, before the app is ready.
+const gpuMode: GpuMode = GPU_MODES.includes(config.gpu!) ? config.gpu! : 'auto'
+applyGpuMode(gpuMode)
+
 const capture = new ScreenCapture()
 const updates = new Updates(() => {
   updateTray()
@@ -189,7 +194,7 @@ function createWindow() {
       // A call must keep sending and playing media while minimised or hidden.
       backgroundThrottling: false,
       autoplayPolicy: 'no-user-gesture-required',
-      additionalArguments: [`--drgn-version=${app.getVersion()}`, ...(capture.available ? ['--drgn-capture'] : [])],
+      additionalArguments: [`--drgn-version=${app.getVersion()}`, ...(capture.available && gpuMode !== 'cpu' ? ['--drgn-capture'] : [])],
     },
   })
   if (config.bounds?.maximized) win.maximize()
@@ -303,6 +308,14 @@ function installUpdate() {
   updates.install()
 }
 
+function restart() {
+  // Quitting would install a waiting update anyway, and that comes with a start of its own.
+  if (updates.ready && !updates.ready.manual) return installUpdate()
+  // A link that opened the app has been followed already.
+  app.relaunch({ args: process.argv.slice(1).filter((arg) => !inviteIn([arg])) })
+  app.quit()
+}
+
 // ---- Session: permissions and screen capture ------------------------------
 
 function configureSession() {
@@ -382,6 +395,19 @@ function registerIpc() {
   })
   ipcMain.on('update:install', (event) => {
     if (fromServer(event)) installUpdate()
+  })
+
+  ipcMain.handle('gpu:state', (event) => (fromServer(event) ? gpuState(gpuMode, config.gpu ?? 'auto') : null))
+  ipcMain.handle('gpu:choose', (event, mode: unknown) => {
+    if (!fromServer(event)) return null
+    if (GPU_MODES.includes(mode as GpuMode)) {
+      config.gpu = mode as GpuMode
+      saveConfig(config)
+    }
+    return gpuState(gpuMode, config.gpu ?? 'auto')
+  })
+  ipcMain.on('gpu:restart', (event) => {
+    if (fromServer(event)) restart()
   })
 
   ipcMain.handle('capture:start', (event, options: unknown) => {

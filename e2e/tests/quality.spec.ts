@@ -69,7 +69,7 @@ async function sending(page: Page): Promise<Sent[]> {
 }
 
 /** Bob watches what Alice shares. `asked` runs once his page has asked for it. */
-async function watch(alice: User, bob: User, label: string, choices: string[] = [], asked = () => {}) {
+async function watch(alice: User, bob: User, label: string, choices: (string | RegExp)[] = [], asked = () => {}) {
   const room = roomName(label)
   await alice.createRoom(room)
   await bob.pickRoom(room)
@@ -116,13 +116,48 @@ test('viewers on a weak connection get fewer frames of the same size', async ({ 
   expect(layers[0].fps).toBeLessThan(40)
 })
 
-test('sharing at 720p and 120 frames a second', async ({ user }) => {
+for (const [fps, least] of [[90, 60], [120, 70]]) {
+  test(`sharing at 720p and ${fps} frames a second`, async ({ user }) => {
+    const [alice, bob] = [await user('Alice'), await user('Bob')]
+    await prepare(alice.page, { width: 320, height: 180, fps })
+    await watch(alice, bob, 'Fast', ['720p (HD)', `${fps} FPS`])
+    const asked = await alice.page.evaluate(() => (window as unknown as { asked: MediaTrackConstraints }).asked)
+    expect(asked).toMatchObject({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: fps } })
+    await expect.poll(async () => (await sending(alice.page))[0]?.fps ?? 0, { timeout: 20_000 }).toBeGreaterThan(least)
+  })
+}
+
+test('the codec is chosen when starting to share', async ({ user }) => {
   const [alice, bob] = [await user('Alice'), await user('Bob')]
-  await prepare(alice.page, { width: 320, height: 180, fps: 120 })
-  await watch(alice, bob, 'Fast', ['720p (HD)', '120 FPS'])
-  const asked = await alice.page.evaluate(() => (window as unknown as { asked: MediaTrackConstraints }).asked)
-  expect(asked).toMatchObject({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 120 } })
-  await expect.poll(async () => (await sending(alice.page))[0]?.fps ?? 0, { timeout: 20_000 }).toBeGreaterThan(70)
+  await prepare(alice.page, { width: 320, height: 180, fps: 30 })
+  await watch(alice, bob, 'Codec', [/^AV1 \(/])
+  await expect.poll(async () => (await bob.received('video')).codecs).toContain('video/AV1')
+})
+
+test('the desktop app works with the graphics card or without it', async ({ user }) => {
+  const alice = await user('Alice')
+  await alice.page.getByRole('navigation').getByRole('button', { name: 'Settings' }).waitFor()
+  await alice.page.addInitScript(() => {
+    const none = () => () => {}
+    const state = { running: 'auto', chosen: 'auto', uses: { rendering: true, encoding: true, decoding: false } }
+    const gpu = {
+      state: async () => ({ ...state }),
+      choose: async (chosen: string) => ({ ...Object.assign(state, { chosen }) }),
+      restart: () => Object.assign(window, { restarted: true }),
+    }
+    Object.assign(window, { drgnDesktop: { platform: 'win32', version: '9.9.9', setPushToTalk: async () => false, onShortcut: none, onPickSource: none, gpu } })
+  })
+  await alice.page.reload()
+  await alice.createRoom(roomName('Card'))
+  await alice.page.getByRole('navigation').getByRole('button', { name: 'Screen', exact: true }).click()
+  const form = alice.page.getByRole('dialog')
+  await expect(form.getByText('display on the GPU, encoding on the GPU, playing streams on the CPU')).toBeVisible()
+  const restart = form.getByRole('button', { name: 'Restart the app' })
+  await expect(restart).toHaveCount(0)
+  await form.getByText('GPU', { exact: true }).click()
+  await expect(form.getByText('You will leave the room.')).toBeVisible()
+  await restart.click()
+  expect(await alice.page.evaluate(() => 'restarted' in window)).toBe(true)
 })
 
 test('an encoder that stopped is started again, with fewer frames', async ({ user }) => {

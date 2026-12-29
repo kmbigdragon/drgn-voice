@@ -47,7 +47,7 @@ export class User {
   }
 
   /** Shares the screen, after picking the given options by their label. */
-  async shareScreen(choices: string[] = []) {
+  async shareScreen(choices: (string | RegExp)[] = []) {
     await this.page.getByRole('navigation').getByRole('button', { name: 'Screen', exact: true }).click()
     const form = this.page.getByRole('dialog')
     for (const choice of choices) await form.getByText(choice, { exact: true }).click()

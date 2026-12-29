@@ -17,6 +17,7 @@ import { useSession } from '@drgn/core/session'
 import { useSelfId, useVoice } from '../../stores/voice'
 import { isFull, requestJoin } from './actions'
 import { MemberControls } from './MemberControls'
+import { RoomAge } from './RoomAge'
 
 export function LiveBadge() {
   const T = useT()
@@ -134,6 +135,7 @@ function RoomItem({ room }: { room: Room }) {
           <span className="truncate text-sm font-medium">{room.name}</span>
           {room.hidden && <HiddenMark />}
         </span>
+        <RoomAge room={room} icon={0} className="text-xs text-teal-700 dark:text-teal-400" />
         {room.members.length > 0 && (
           <span className="rounded-full bg-hover px-1.5 text-[11px] font-medium text-dim tabular-nums">
             {room.members.length}

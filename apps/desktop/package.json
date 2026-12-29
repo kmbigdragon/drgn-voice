@@ -1,7 +1,7 @@
 {
   "name": "@drgn/desktop",
   "private": true,
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "drgn voice desktop app",
   "homepage": "https://github.com/kmbigdragon/drgn-voice",
   "author": "drgn",

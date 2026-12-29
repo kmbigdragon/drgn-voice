@@ -8,7 +8,7 @@ export type ScreenContent = 'motion' | 'detail'
 
 export type ScreenOptions = {
   resolution: Resolution
-  fps: 30 | 60 | 120
+  fps: 30 | 60 | 90 | 120
   content: ScreenContent
   audio: boolean
 }

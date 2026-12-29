@@ -47,6 +47,28 @@ export interface NativeCapture {
   onEnd(listener: () => void): () => void
 }
 
+/** What draws, encodes and decodes: the graphics card, the processor, or whichever the engine trusts more. */
+export type GpuMode = 'auto' | 'gpu' | 'cpu'
+
+export const GPU_MODES: readonly GpuMode[] = ['auto', 'gpu', 'cpu']
+
+export type GpuState = {
+  /** The mode the app runs with. */
+  running: GpuMode
+  /** The mode it starts with the next time. */
+  chosen: GpuMode
+  /** What the graphics card really does. A mode is a wish: not every card can do everything. */
+  uses: { rendering: boolean; encoding: boolean; decoding: boolean }
+}
+
+export interface GpuControl {
+  state(): Promise<GpuState>
+  /** For the next start: the engine cannot change over while it runs. */
+  choose(mode: GpuMode): Promise<GpuState>
+  /** Closes the app and starts it again. */
+  restart(): void
+}
+
 export interface DesktopBridge {
   readonly platform: 'win32' | 'darwin' | 'linux'
   /** App version, e.g. "0.1.0". */
@@ -77,6 +99,7 @@ export interface DesktopBridge {
   installUpdate?(): void
   /** Seconds since the keyboard or mouse was last used, in any app. */
   idleSeconds?(): Promise<number>
+  readonly gpu?: GpuControl
   /** Windows only. */
   readonly capture?: NativeCapture
 }

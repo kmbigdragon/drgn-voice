@@ -3,11 +3,13 @@
 import { app } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { GpuMode } from '@drgn/core/desktop'
 
 export type Bounds = { x?: number; y?: number; width: number; height: number; maximized: boolean }
 
 export type Config = {
   bounds?: Bounds
+  gpu?: GpuMode
 }
 
 const file = () => path.join(app.getPath('userData'), 'config.json')

@@ -24,6 +24,7 @@ import { closePopOut, popOut, usePopOuts } from './popout'
 import { formatStats, useVideoStats } from './useVideoStats'
 import { tileKey, useViewReport, type TileKind } from './views'
 import { VideoView } from './VideoView'
+import { Viewers } from './Viewers'
 
 type Props = {
   member: Member
@@ -82,7 +83,8 @@ export function Tile({ member, kind, focused, size }: Props) {
   const localScreen = useVoice((s) => (isSelf && isScreen && preview ? s.screen?.getVideoTracks()[0] : undefined))
 
   const key = tileKey(member.userId, kind)
-  const owner = useCurrentRoom()?.ownerId === member.userId
+  const room = useCurrentRoom()
+  const owner = room?.ownerId === member.userId
   const watching = useWatching(member.userId)
   const active = kind === Source.CAMERA ? member.camera : member.screen && watching
   const poppedOut = usePopOuts((s) => key in s.windows)
@@ -181,7 +183,9 @@ export function Tile({ member, kind, focused, size }: Props) {
         </span>
       )}
 
-      <div className={`absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1.5 px-2 py-1 ${chip}`}>
+      <div
+        className={`absolute bottom-2 left-2 flex items-center gap-1.5 px-2 py-1 ${isScreen ? 'max-w-[calc(100%-96px)]' : 'max-w-[calc(100%-16px)]'} ${chip}`}
+      >
         {isScreen && <IconScreenShare size={14} className="shrink-0" />}
         <span className="truncate text-[13px] font-medium">
           {member.username}
@@ -191,6 +195,8 @@ export function Tile({ member, kind, focused, size }: Props) {
         {!isScreen && <MemberStatus member={member} className="text-white/80" />}
         {!isScreen && !small && <PingText ms={ping} route={member.voiceOnly ? 'tunnel' : undefined} className="text-white/80!" />}
       </div>
+
+      {isScreen && room && <Viewers room={room} of={member} small={small} portal={size.height < 360} className={chip} />}
 
       <div
         className="absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"

@@ -31,7 +31,6 @@ import {
 import { useEffect, useState } from 'react'
 import { desktop } from '@drgn/core/desktop'
 import type { CameraOptions } from '@drgn/core/media/layers'
-import type { CodecChoice } from '@drgn/core/media/codecs'
 import { canChangeBackground, type Background } from '../../media/background'
 import { hasBackgroundImage, saveBackgroundImage } from '../../media/background/image'
 import { loadDeepFilter, type LoadedDeepFilter } from '../../media/deep-filter'
@@ -39,6 +38,7 @@ import type { NoiseSuppression } from '../../media/microphone'
 import { hasNativeCapture } from '../../media/native-capture'
 import { useSession } from '@drgn/core/session'
 import { UserAvatar } from '../../components/UserAvatar'
+import { CodecField, GpuField } from '../stage/EncoderFields'
 import { locales, setLocale, t, useLocale, useT, type Locale } from '../../i18n'
 import { describeError } from '../../i18n/errors'
 import { useSettings, type InputMode } from '../../stores/settings'
@@ -521,50 +521,17 @@ function VideoTab() {
 }
 
 function ScreenTab() {
-  const codec = useSettings((s) => s.codec)
   const preview = useSettings((s) => s.screenPreview)
   const autoWatch = useSettings((s) => s.autoWatch)
   const nativeCapture = useSettings((s) => s.nativeCapture)
   const update = useSettings((s) => s.update)
-  const [hardware, setHardware] = useState<Record<string, boolean | null>>({})
   const T = useT().settings
-
-  useEffect(() => {
-    const probe = async (contentType: string) => {
-      try {
-        const info = await navigator.mediaCapabilities.encodingInfo({
-          type: 'webrtc',
-          video: { contentType, width: 2560, height: 1440, framerate: 60, bitrate: 16_000_000 },
-        })
-        return info.supported ? info.powerEfficient : null
-      } catch {
-        return null
-      }
-    }
-    void Promise.all([probe('video/H264'), probe('video/AV1')]).then(([h264, av1]) => setHardware({ h264, av1 }))
-  }, [])
-
-  const describe = (value: boolean | null | undefined) =>
-    value === undefined ? T.probe.checking : value === null ? T.probe.unsupported : value ? 'GPU' : 'CPU'
 
   return (
     <Stack gap="xl">
       <Section title={T.encoder}>
-        <SegmentedControl
-          value={codec}
-          onChange={(v) => update({ codec: v as CodecChoice })}
-          data={[
-            { label: T.auto, value: 'auto' },
-            { label: 'H.264', value: 'h264' },
-            { label: 'AV1', value: 'av1' },
-          ]}
-        />
-        <Text size="sm">
-          {T.encodesWith} <b>{describe(hardware.h264)}</b> {T.and} <b>{describe(hardware.av1)}</b>.
-        </Text>
-        <Text size="xs" c="dimmed">
-          {T.encoderHint}
-        </Text>
+        <CodecField />
+        <GpuField />
       </Section>
       <Section title={T.shareDefaults}>
         <Text size="sm" c="dimmed">

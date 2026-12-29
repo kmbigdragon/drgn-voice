@@ -11,8 +11,16 @@ test('a shared screen is received only while someone watches', async ({ user }) 
   await expect(bob.page.getByText(`${alice.name} is sharing their screen`)).toBeVisible()
   await bob.page.waitForTimeout(1500)
   expect((await bob.received('video')).frames).toBe(0)
+  await expect(alice.page.getByRole('button', { name: 'Watching now: 0' })).toBeVisible()
   await bob.page.getByRole('button', { name: 'Watch stream' }).click()
   await bob.seesVideo()
+
+  // Everyone in the room sees who is watching.
+  for (const { page } of [alice, bob]) {
+    await page.getByRole('button', { name: 'Watching now: 1' }).hover()
+    await expect(page.getByRole('list', { name: 'Watching now' }).getByRole('listitem')).toHaveText([new RegExp(bob.name)])
+    await page.mouse.move(0, 0)
+  }
 
   // Its own window, and back.
   await bob.page.locator('video').hover()
@@ -28,6 +36,7 @@ test('a shared screen is received only while someone watches', async ({ user }) 
   await bob.page.locator('video').hover()
   await bob.page.getByRole('button', { name: 'Stop watching' }).click()
   await expect(bob.page.getByRole('button', { name: 'Watch stream' })).toBeVisible()
+  await expect(alice.page.getByRole('button', { name: 'Watching now: 0' })).toBeVisible()
   await bob.page.waitForTimeout(1500)
   const { frames } = await bob.received('video')
   await bob.page.waitForTimeout(1500)
