@@ -16,10 +16,10 @@ The backend lives in a separate repository: [drgn-voice-api](https://github.com/
 - End-to-end encrypted rooms, where the server forwards audio and video it cannot read. The key travels in the part of the invite link after `#`, which never reaches the server. See [Encryption](#encryption).
 - Push-to-talk on any key or mouse button, or voice activity with an adjustable threshold.
 - Noise suppression on the user's device, compiled to WebAssembly: RNNoise, or DeepFilterNet for computers with power to spare.
-- Screen sharing at 720p, 1080p or 1440p with 30, 60 or 120 FPS, and cameras up to 1440p60. H.264 or AV1, hardware encoded where available. A screen always keeps the resolution its presenter chose: on a slow network it gets less sharp, then loses frames, and viewers who cannot receive all of it get a lighter stream of the same size. Cameras are sent in several sizes instead, one for each size of tile.
+- Screen sharing at 720p, 1080p or 1440p with 30, 60, 90 or 120 FPS, and cameras up to 1440p60. H.264 or AV1, hardware encoded where available: the presenter can change the codec, and in the desktop app also whether the graphics card or the processor does the work. A screen always keeps the resolution its presenter chose: on a slow network it gets less sharp, then loses frames, and viewers who cannot receive all of it get a lighter stream of the same size. Cameras are sent in several sizes instead, one for each size of tile.
 - Camera background blur or a background picture, also on the user's device.
-- A stream is received only by those who watch it. It can move to a window of its own or picture-in-picture, and its sound has a volume apart from the person's voice. Both go up to 200%, for quiet microphones.
-- A clock in every room that shows how long it has been open.
+- A stream is received only by those who watch it, and shows who they are. It can move to a window of its own or picture-in-picture, and its sound has a volume apart from the person's voice. Both go up to 200%, for quiet microphones.
+- A clock on every room, also in the list of rooms, that shows how long it has been open.
 - Pages that stay open for days, as in the desktop app, bring in a new version of the web app by themselves once the server was updated.
 - Short sounds when someone joins, leaves, mutes or starts sharing, with a switch to turn them off.
 - Calls that get through networks which block UDP, over the TURN server built into the backend. Where no media connection is possible at all, voices still get through, over the WebSocket. See [Voice tunnel](#voice-tunnel).
@@ -81,7 +81,7 @@ pnpm build:desktop     # installers in apps/desktop/release (Windows: NSIS, macO
 Electron shares cookies, the WebSocket and WebRTC with the web app because it opens the server's own page. What the desktop app adds:
 
 - Push-to-talk, mute and deafen while another app has focus (a system-wide keyboard/mouse hook through `uiohook-napi`, which only observes and never blocks keys). Keys are chosen in the settings; middle and side mouse buttons (Mouse 3/4/5) work too. Linux under Wayland does not allow this.
-- On Windows, whole screens are captured by `native/screen-capture` instead of the browser engine: it paces frames evenly and keeps them on the GPU up to the encoder. It is used when the GPU encodes the stream and drives the shared screen; windows, and everything else, go through the browser engine.
+- On Windows, whole screens are captured by `native/screen-capture` instead of the browser engine: it paces frames evenly and keeps them on the GPU up to the encoder. When the whole picture changes at once, it starts soft and gets its detail within a fifth of a second, because the one huge frame that encoders make of it otherwise freezes the stream, or loses the connection's bandwidth for seconds. It is used when the GPU encodes the stream and drives the shared screen; windows, and everything else, go through the browser engine.
 - `drgn://join/<code>` links open the app and ask to join that room.
 - Updates. The app asks GitHub for a newer release at the start and every few hours, downloads it, and offers to restart. Otherwise it installs when the app is quit.
 - A window for choosing the screen or window to share. On Windows it can include system audio.

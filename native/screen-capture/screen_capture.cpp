@@ -8,6 +8,12 @@
 // the browser engine takes longer than a frame to convert to it. The picture
 // never passes through the CPU.
 //
+// When most of the picture changes at once, as with a cut or a window that
+// opens, encoders make one frame that is up to 40 times as large as the others.
+// It takes a third of a second to send, in which viewers see a still, and more
+// than some connections can take. So a new scene starts out soft, which takes
+// few bits, and gets its detail block by block within a fifth of a second.
+//
 //   start({ x, y, width, height, fps, vendorId, deviceId }, onFrame) -> { width, height } | null
 //     Captures the display at the physical point x, y, scaled down to fit,
 //     instead of the one before. Null, without touching that one, when the
@@ -77,8 +83,12 @@ static const char kShader[] = R"(
 cbuffer Quad : register(b0) {
   float4 target;  // left, top, right, bottom in clip space
   float2 spread;  // distance between samples, in texture coordinates
+  float gain;     // share of a new scene that gets its detail with this frame
 };
 Texture2D image : register(t0);
+Texture2D before : register(t1);          // the last picture, at the size of kGlance
+Texture2D<float> changes : register(t1);  // drawn by `change`
+Texture2D<float2> scene : register(t2);   // drawn by `advance`
 SamplerState smooth : register(s0);
 struct Vertex { float4 position : SV_Position; float2 at : TEXCOORD; };
 
@@ -97,14 +107,39 @@ float4 pixel(Vertex v) : SV_Target {
 }
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+static const uint kGlance = 5, kBlock = 1 << kGlance;  // a mip level, and the pixels that one of its own stands for
+static const uint kAll = 6;                            // the mip level of `changes` that is their average
+
+// One where the picture is another than before, zero elsewhere.
+float change(Vertex v) : SV_Target {
+  return dot(abs(image.SampleLevel(smooth, v.at, kGlance).rgb - before.SampleLevel(smooth, v.at, 0).rgb), kLuma) > 0.05;
+}
+
+// x: share of the scene that has its detail. y: share of the picture that usually
+// changes from one frame to the next, so that fast motion is not taken for a cut.
+float2 advance(Vertex v) : SV_Target {
+  float changed = changes.Load(int3(0, 0, kAll));
+  float2 last = scene.Load(int3(0, 0, 0));
+  bool cut = changed > 0.3 && changed > 2 * last.y;
+  return float2(cut ? gain : min(1, last.x + gain), lerp(last.y, changed, 0.1));
+}
+
+float3 detailed(float2 at) {
+  uint width, height;
+  image.GetDimensions(width, height);
+  uint2 block = at * float2(width, height) / kBlock;
+  // Spreads the blocks that are next evenly over the picture.
+  float turn = frac(52.9829189 * frac(dot(block, float2(0.06711056, 0.00583715))));
+  return image.SampleLevel(smooth, at, turn < scene.Load(int3(0, 0, 0)).x ? 0 : 2).rgb;
+}
 
 float luma(Vertex v) : SV_Target {
-  return (16 + 219 * dot(image.Sample(smooth, v.at).rgb, kLuma)) / 255;
+  return (16 + 219 * dot(detailed(v.at), kLuma)) / 255;
 }
 
 // Half the size in both directions, so each sample is the average of four pixels.
 float2 chroma(Vertex v) : SV_Target {
-  float3 color = image.Sample(smooth, v.at).rgb;
+  float3 color = detailed(v.at);
   return (128 + 224 * (color.br - dot(color, kLuma)) / float2(1.8556, 1.5748)) / 255;
 }
 )";
@@ -112,7 +147,8 @@ float2 chroma(Vertex v) : SV_Target {
 struct Quad {
   float target[4];
   float spread[2];
-  float padding[2];
+  float gain;
+  float padding;
 };
 
 struct Slot {
@@ -120,6 +156,13 @@ struct Slot {
   ComPtr<ID3D11RenderTargetView> luma, chroma;
   HANDLE handle = nullptr;
   std::atomic<bool> busy{false};
+};
+
+/** A texture that shaders draw into and read. */
+struct Drawable {
+  ComPtr<ID3D11Texture2D> texture;
+  ComPtr<ID3D11RenderTargetView> target;
+  ComPtr<ID3D11ShaderResourceView> view;
 };
 
 /** The mouse pointer: a layer painted over the picture, and one that inverts it. */
@@ -134,6 +177,8 @@ class Capture {
  public:
   static constexpr int kSlots = 6;
   static constexpr int64_t kIdleInterval = 250000;
+  /** Mip levels, as in the shaders. */
+  static constexpr UINT kGlance = 5, kAll = 6;
 
   int width = 0, height = 0;
   const uint32_t generation;
@@ -220,7 +265,7 @@ class Capture {
     const struct {
       const char* function;
       ComPtr<ID3D11PixelShader>& shader;
-    } shaders[] = {{"pixel", pixel_shader_}, {"luma", luma_shader_}, {"chroma", chroma_shader_}};
+    } shaders[] = {{"pixel", pixel_shader_}, {"change", change_shader_}, {"advance", advance_shader_}, {"luma", luma_shader_}, {"chroma", chroma_shader_}};
     for (const auto& [function, shader] : shaders) {
       const ComPtr<ID3DBlob> code = compile(function, "ps_5_0");
       if (!code || FAILED(device_->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader))) return false;
@@ -251,10 +296,28 @@ class Capture {
 
   bool create_slots() {
     D3D11_TEXTURE2D_DESC desc = texture_desc(width, height, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
-    if (FAILED(device_->CreateTexture2D(&desc, nullptr, &picture_)) ||
-        FAILED(device_->CreateRenderTargetView(picture_.Get(), nullptr, &picture_target_)) ||
-        FAILED(device_->CreateShaderResourceView(picture_.Get(), nullptr, &picture_view_)))
+    D3D11_TEXTURE2D_DESC picture = desc;
+    picture.MipLevels = kGlance + 1;
+    picture.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    const D3D11_TEXTURE2D_DESC before = texture_desc(std::max(1, width >> kGlance), std::max(1, height >> kGlance), D3D11_BIND_SHADER_RESOURCE);
+    if (!create_drawable(picture, nullptr, picture_) ||
+        FAILED(device_->CreateTexture2D(&before, nullptr, &before_)) ||
+        FAILED(device_->CreateShaderResourceView(before_.Get(), nullptr, &before_view_)))
       return false;
+
+    const CD3D11_TEXTURE2D_DESC changes(DXGI_FORMAT_R8_UNORM, 1 << kAll, 1 << kAll, 1, kAll + 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
+                                        D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS);
+    if (!create_drawable(changes, nullptr, changes_)) return false;
+    CD3D11_TEXTURE2D_DESC state(DXGI_FORMAT_R32G32_FLOAT, 1, 1, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+    const float fresh[2] = {0, 0};
+    const D3D11_SUBRESOURCE_DATA data{fresh, sizeof fresh, 0};
+    for (Drawable& scene : scenes_)
+      if (!create_drawable(state, &data, scene)) return false;
+    state.Usage = D3D11_USAGE_STAGING;
+    state.BindFlags = 0;
+    state.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (FAILED(device_->CreateTexture2D(&state, nullptr, &scene_copy_))) return false;
+
     desc.Format = DXGI_FORMAT_NV12;
     desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
     const CD3D11_RENDER_TARGET_VIEW_DESC luma(D3D11_RTV_DIMENSION_TEXTURE2D, DXGI_FORMAT_R8_UNORM);
@@ -268,6 +331,12 @@ class Capture {
         return false;
     }
     return true;
+  }
+
+  bool create_drawable(const D3D11_TEXTURE2D_DESC& desc, const D3D11_SUBRESOURCE_DATA* data, Drawable& drawable) {
+    return SUCCEEDED(device_->CreateTexture2D(&desc, data, &drawable.texture)) &&
+           SUCCEEDED(device_->CreateRenderTargetView(drawable.texture.Get(), nullptr, &drawable.target)) &&
+           SUCCEEDED(device_->CreateShaderResourceView(drawable.texture.Get(), nullptr, &drawable.view));
   }
 
   static D3D11_TEXTURE2D_DESC texture_desc(UINT width, UINT height, UINT bind) {
@@ -315,7 +384,7 @@ class Capture {
       // patience for a late frame, and the display's rhythm has a limit.
       int64_t patience = 50;
       if (paced) patience = interval / 2000;
-      else if (changed) patience = std::clamp<int64_t>((next - now_us()) / 1000, 1, 50);
+      else if (changed || softened_) patience = std::clamp<int64_t>((next - now_us()) / 1000, 1, 50);
       DXGI_OUTDUPL_FRAME_INFO info;
       ComPtr<IDXGIResource> resource;
       const HRESULT hr = duplication_->AcquireNextFrame(static_cast<UINT>(patience), &info, &resource);
@@ -331,7 +400,7 @@ class Capture {
       // An unchanged picture is repeated now and then, for viewers who just came.
       const int64_t now = now_us();
       const bool allowed = paced || now >= next - interval / 4;
-      if (desktop_view_ && ((changed && allowed) || now - sent > kIdleInterval) && send()) {
+      if (desktop_view_ && (((changed || softened_) && allowed) || now - sent > kIdleInterval) && send()) {
         changed = false;
         sent = now;
         if (!paced) next = now - next > interval / 2 ? now + interval : next + interval;
@@ -443,8 +512,8 @@ class Capture {
     const float sx = (width - 2 * left) / desktop_width_, sy = (height - 2 * top) / desktop_height_;
 
     const float black[4] = {0, 0, 0, 1};
-    context_->ClearRenderTargetView(picture_target_.Get(), black);
-    set_target(picture_target_.Get(), width, height);
+    context_->ClearRenderTargetView(picture_.target.Get(), black);
+    set_target(picture_.target.Get(), width, height);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     context_->VSSetShader(vertex_shader_.Get(), nullptr, 0);
     context_->PSSetShader(pixel_shader_.Get(), nullptr, 0);
@@ -459,19 +528,43 @@ class Capture {
       if (pointer_.paint) draw(pointer_.paint.Get(), paint_blend_.Get(), x, y, pw, ph, pointer_.width, pointer_.height);
       if (pointer_.invert) draw(pointer_.invert.Get(), invert_blend_.Get(), x, y, pw, ph, pointer_.width, pointer_.height);
     }
+
+    set_target(changes_.target.Get(), 1 << kAll, 1 << kAll);
+    context_->GenerateMips(picture_.view.Get());
+    context_->PSSetShaderResources(1, 1, before_view_.GetAddressOf());
+    context_->PSSetShader(change_shader_.Get(), nullptr, 0);
+    draw(picture_.view.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
+
+    std::swap(scenes_[0], scenes_[1]);
+    set_target(scenes_[0].target.Get(), 1, 1);
+    context_->GenerateMips(changes_.view.Get());
+    ID3D11ShaderResourceView* known[] = {changes_.view.Get(), scenes_[1].view.Get()};
+    context_->PSSetShaderResources(1, 2, known);
+    context_->PSSetShader(advance_shader_.Get(), nullptr, 0);
+    draw(picture_.view.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
+
     set_target(slot.luma.Get(), width, height);
+    context_->PSSetShaderResources(2, 1, scenes_[0].view.GetAddressOf());
     context_->PSSetShader(luma_shader_.Get(), nullptr, 0);
-    draw(picture_view_.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
+    draw(picture_.view.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
     set_target(slot.chroma.Get(), width / 2, height / 2);
     context_->PSSetShader(chroma_shader_.Get(), nullptr, 0);
-    draw(picture_view_.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
-    ID3D11ShaderResourceView* none = nullptr;
-    context_->PSSetShaderResources(0, 1, &none);
+    draw(picture_.view.Get(), nullptr, 0, 0, static_cast<float>(width), static_cast<float>(height), width, height);
+    ID3D11ShaderResourceView* none[3] = {};
+    context_->PSSetShaderResources(0, 3, none);
+    context_->CopySubresourceRegion(before_.Get(), 0, 0, 0, 0, picture_.texture.Get(), kGlance, nullptr);
+    context_->CopyResource(scene_copy_.Get(), scenes_[0].texture.Get());
 
     // The texture carries no lock, so it is handed over only once it is finished.
     context_->End(done_.Get());
     context_->Flush();
     for (const int64_t start = now_us(); context_->GetData(done_.Get(), nullptr, 0, 0) == S_FALSE && now_us() - start < 50000;) Sleep(0);
+    D3D11_MAPPED_SUBRESOURCE scene;
+    softened_ = true;
+    if (SUCCEEDED(context_->Map(scene_copy_.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &scene))) {
+      softened_ = *static_cast<const float*>(scene.pData) < 1;
+      context_->Unmap(scene_copy_.Get(), 0);
+    }
 
     slot.busy = true;
     last_slot_ = free;
@@ -499,6 +592,7 @@ class Capture {
     // Source pixels per target pixel beyond one, spread over the four samples.
     quad.spread[0] = std::max(0.f, source_width / w - 1) / 4 / source_width;
     quad.spread[1] = std::max(0.f, source_height / h - 1) / 4 / source_height;
+    quad.gain = 5.f / fps_;
     context_->UpdateSubresource(constants_.Get(), 0, nullptr, &quad, 0, 0);
     context_->OMSetBlendState(blend, nullptr, 0xffffffff);
     context_->PSSetShaderResources(0, 1, &image);
@@ -521,7 +615,7 @@ class Capture {
   ComPtr<IDXGIOutput1> output_;
   ComPtr<IDXGIOutputDuplication> duplication_;
   ComPtr<ID3D11VertexShader> vertex_shader_;
-  ComPtr<ID3D11PixelShader> pixel_shader_, luma_shader_, chroma_shader_;
+  ComPtr<ID3D11PixelShader> pixel_shader_, change_shader_, advance_shader_, luma_shader_, chroma_shader_;
   ComPtr<ID3D11SamplerState> sampler_;
   ComPtr<ID3D11Buffer> constants_;
   ComPtr<ID3D11Query> done_;
@@ -530,9 +624,17 @@ class Capture {
   ComPtr<ID3D11ShaderResourceView> desktop_view_;
   UINT desktop_width_ = 0, desktop_height_ = 0;
   /** The finished picture, before it is converted for the encoder. */
-  ComPtr<ID3D11Texture2D> picture_;
-  ComPtr<ID3D11RenderTargetView> picture_target_;
-  ComPtr<ID3D11ShaderResourceView> picture_view_;
+  Drawable picture_;
+  /** The picture before that, tiny. */
+  ComPtr<ID3D11Texture2D> before_;
+  ComPtr<ID3D11ShaderResourceView> before_view_;
+  /** Where the picture differs from it. */
+  Drawable changes_;
+  /** How far the scene got its detail: now, and a frame earlier. */
+  Drawable scenes_[2];
+  ComPtr<ID3D11Texture2D> scene_copy_;
+  /** Whether the frame sent last lacks detail, so another has to follow. */
+  bool softened_ = false;
   Pointer pointer_;
   Slot slots_[kSlots];
   int last_slot_ = kSlots - 1;
