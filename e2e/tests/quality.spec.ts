@@ -108,8 +108,10 @@ test('viewers on a weak connection get fewer frames of the same size', async ({ 
       return frame
     }),
   )
-  const layers = await sending(alice.page)
-  expect(layers.map((layer) => [layer.rid, layer.height])).toEqual([['q', 720]])
+  let layers: Sent[] = []
+  const sizes = async () => (layers = await sending(alice.page)).map((layer) => [layer.rid, layer.height])
+  // The better layer goes on for a moment, until the server has told Alice that nobody wants it.
+  await expect.poll(sizes).toEqual([['q', 720]])
   expect(layers[0].fps).toBeGreaterThan(5)
   expect(layers[0].fps).toBeLessThan(40)
 })
