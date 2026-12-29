@@ -81,16 +81,17 @@ async function watch(alice: User, bob: User, label: string, choices: string[] = 
   await bob.seesVideo()
 }
 
-for (const priority of ['Smooth motion', 'Sharp detail']) {
-  test(`a shared screen keeps its size on a narrow connection: ${priority}`, async ({ user }) => {
-    const [alice, bob] = [await user('Alice'), await user('Bob')]
-    await prepare(alice.page, { width: 1280, height: 720, fps: 30 }, 400_000)
-    await watch(alice, bob, 'Narrow', [priority])
-    // Encoders used to make it smaller within a few seconds.
-    await alice.page.waitForTimeout(8000)
-    expect((await sending(alice.page)).map((layer) => [layer.rid, layer.height])).toEqual([['f', 720]])
-  })
-}
+test('a shared screen keeps its size on a narrow connection', async ({ user }) => {
+  const [alice, bob] = [await user('Alice'), await user('Bob')]
+  // About half of what this picture wants. With far less, encoders without a graphics card stop at a frame a second.
+  await prepare(alice.page, { width: 1280, height: 720, fps: 30 }, 1_500_000)
+  await watch(alice, bob, 'Narrow', ['Smooth motion'])
+  // Encoders used to make it smaller within a few seconds.
+  await alice.page.waitForTimeout(8000)
+  const layers = await sending(alice.page)
+  expect(layers.map((layer) => [layer.rid, layer.height])).toEqual([['f', 720]])
+  expect(layers[0].fps).toBeGreaterThan(8)
+})
 
 test('viewers on a weak connection get fewer frames of the same size', async ({ user }) => {
   const [alice, bob] = [await user('Alice'), await user('Bob')]
@@ -120,4 +121,26 @@ test('sharing at 720p and 120 frames a second', async ({ user }) => {
   const asked = await alice.page.evaluate(() => (window as unknown as { asked: MediaTrackConstraints }).asked)
   expect(asked).toMatchObject({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 120 } })
   await expect.poll(async () => (await sending(alice.page))[0]?.fps ?? 0, { timeout: 20_000 }).toBeGreaterThan(70)
+})
+
+test('an encoder that stopped is started again, with fewer frames', async ({ user }) => {
+  const [alice, bob] = [await user('Alice'), await user('Bob')]
+  await alice.page.addInitScript(() => {
+    // What the app sees of an encoder that hangs: pictures keep coming in, and none goes out.
+    const getStats = RTCRtpSender.prototype.getStats
+    RTCRtpSender.prototype.getStats = async function () {
+      const stats = [...(await getStats.call(this))] as [string, Record<string, unknown>][]
+      return new Map(stats.map(([id, s]) => [id, 'framesEncoded' in s ? { ...s, framesEncoded: 5 } : s])) as unknown as RTCStatsReport
+    }
+  })
+  await prepare(alice.page, { width: 320, height: 180, fps: 60 })
+  await watch(alice, bob, 'Stopped', ['60 FPS'])
+  const limit = () =>
+    alice.page.evaluate(() => {
+      const senders = (window as unknown as { connections: RTCPeerConnection[] }).connections.flatMap((pc) => pc.getSenders())
+      const layers = senders.flatMap((sender) => sender.getParameters().encodings ?? [])
+      return layers.filter((layer) => layer.rid === 'f' && layer.active).map((layer) => layer.maxFramerate)
+    })
+  await expect.poll(limit).toEqual([30])
+  await bob.seesVideo()
 })

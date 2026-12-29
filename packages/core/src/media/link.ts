@@ -55,6 +55,8 @@ const BOOST_MIN_BPS = 2_500_000
 const BOOST_DELAY_MS = 1500
 /** How often to look whether the screen is still being encoded. */
 const PROGRESS_INTERVAL_MS = 2000
+/** Bits a second for each pixel of a picture that let an encoder send about ten frames of it. */
+const BITS_FOR_SOME_FRAMES = 0.4
 
 /**
  * Tells the server under which addresses this side of a connection can be
@@ -290,14 +292,20 @@ export class MediaLink {
     if (!plan || !this.connected) return
     let captured = 0
     let encoded = 0
-    // Without a bitrate the browser has paused it, for want of a network or of viewers.
-    let expected = false
+    let pixels = 0
+    let bitrate = 0
     for (const s of (await sender.getStats()).values()) {
-      if (s.type === 'media-source') captured = s.frames ?? 0
+      if (s.type === 'media-source') {
+        captured = s.frames ?? 0
+        pixels = (s.width ?? 0) * (s.height ?? 0)
+      }
       if (s.type !== 'outbound-rtp') continue
       encoded += s.framesEncoded ?? 0
-      if (s.active && s.targetBitrate) expected = true
+      if (s.active) bitrate = Math.max(bitrate, s.targetBitrate ?? 0)
     }
+    // There is no bitrate while the browser has paused it, for want of a network
+    // or of viewers. With little of it, frames that are seconds apart are normal.
+    const expected = bitrate > pixels * BITS_FOR_SOME_FRAMES
     const before = this.progress
     const stuck = expected && encoded === before.encoded && captured > before.captured + 10 ? before.stuck + 1 : 0
     this.progress = { captured, encoded, stuck }
