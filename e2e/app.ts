@@ -46,9 +46,12 @@ export class User {
     return expect(this.page.getByText('Voice connected')).toBeVisible({ timeout: 20_000 })
   }
 
-  async shareScreen() {
+  /** Shares the screen, after picking the given options by their label. */
+  async shareScreen(choices: string[] = []) {
     await this.page.getByRole('navigation').getByRole('button', { name: 'Screen', exact: true }).click()
-    await this.page.getByRole('dialog').getByRole('button', { name: 'Choose screen' }).click()
+    const form = this.page.getByRole('dialog')
+    for (const choice of choices) await form.getByText(choice, { exact: true }).click()
+    await form.getByRole('button', { name: 'Choose screen' }).click()
     await expect(this.page.getByText('You are sharing your screen')).toBeVisible()
   }
 
@@ -131,10 +134,12 @@ export type Wire = {
   sent: number[]
   /** Holds back what the page sends under this number. */
   hold: (field: number) => void
-  /** Lets it through again, starting with the last message held back. */
-  release: () => void
+  /** Lets it through again, starting with the last message held back, or a changed one. */
+  release: (change?: (frame: Buffer) => Buffer) => void
   /** Hands the page a message as if the server had sent it. */
   pretend: (field: number, body: number[]) => void
+  /** Ends the connection, as a restart of the server would. The page makes a new one. */
+  drop: () => void
 }
 
 /** Stands between a page and the server. The page is loaded anew. */
@@ -151,11 +156,13 @@ export async function tapWire(page: Page): Promise<Wire> {
   let held: Buffer | null = null
   let toServer: (frame: Buffer) => void = () => {}
   let toPage: (frame: Buffer) => void = () => {}
+  let drop = () => {}
   const sent: number[] = []
   await page.routeWebSocket(/^ws:/, (socket) => {
     const server = socket.connectToServer()
     toServer = (frame) => server.send(frame)
     toPage = (frame) => socket.send(frame)
+    drop = () => void Promise.all([server.close(), socket.close()])
     socket.onMessage((message) => {
       const frame = Buffer.from(message)
       const field = fieldOf(frame)
@@ -168,12 +175,13 @@ export async function tapWire(page: Page): Promise<Wire> {
   return {
     sent,
     hold: (field) => (holding = field),
-    release: () => {
+    release: (change = (frame) => frame) => {
       holding = 0
-      if (held) toServer(held)
+      if (held) toServer(change(held))
       held = null
     },
     pretend: (field, body) => toPage(Buffer.from([...tag(field), body.length, ...body])),
+    drop: () => drop(),
   }
 }
 

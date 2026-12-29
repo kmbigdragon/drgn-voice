@@ -16,9 +16,11 @@ The backend lives in a separate repository: [drgn-voice-api](https://github.com/
 - End-to-end encrypted rooms, where the server forwards audio and video it cannot read. The key travels in the part of the invite link after `#`, which never reaches the server. See [Encryption](#encryption).
 - Push-to-talk on any key or mouse button, or voice activity with an adjustable threshold.
 - Noise suppression on the user's device, compiled to WebAssembly: RNNoise, or DeepFilterNet for computers with power to spare.
-- Camera up to 1440p60 and screen sharing up to 1440p60, sent as simulcast layers so each viewer gets what their network can carry. H.264 or AV1, hardware encoded where available.
+- Screen sharing at 720p, 1080p or 1440p with 30, 60 or 120 FPS, and cameras up to 1440p60. H.264 or AV1, hardware encoded where available. A screen always keeps the resolution its presenter chose: on a slow network it gets less sharp, then loses frames, and viewers who cannot receive all of it get a lighter stream of the same size. Cameras are sent in several sizes instead, one for each size of tile.
 - Camera background blur or a background picture, also on the user's device.
-- A stream is received only by those who watch it. It can move to a window of its own or picture-in-picture, and its sound has a volume apart from the person's voice.
+- A stream is received only by those who watch it. It can move to a window of its own or picture-in-picture, and its sound has a volume apart from the person's voice. Both go up to 200%, for quiet microphones.
+- A clock in every room that shows how long it has been open.
+- Pages that stay open for days, as in the desktop app, bring in a new version of the web app by themselves once the server was updated.
 - Short sounds when someone joins, leaves, mutes or starts sharing, with a switch to turn them off.
 - Calls that get through networks which block UDP, over the TURN server built into the backend. Where no media connection is possible at all, voices still get through, over the WebSocket. See [Voice tunnel](#voice-tunnel).
 - Accounts with password reset, changing email and password, two-step sign-in with an authenticator app, a list of signed-in devices, and deletion.

@@ -33,7 +33,7 @@ function PopOut({ id, popup }: { id: string; popup: Window }) {
   const active = kind === Source.CAMERA ? !!member?.camera : !!member?.screen && watching
   const T = useT()
   const waiting = <StreamLoading name={member?.username ?? ''} />
-  useViewReport(ref, userId, kind, true, active)
+  useViewReport(ref, userId, kind, active)
 
   // The share ended, or this side left the room.
   useEffect(() => {

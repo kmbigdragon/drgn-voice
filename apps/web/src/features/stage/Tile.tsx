@@ -91,7 +91,7 @@ export function Tile({ member, kind, focused, size }: Props) {
   const receiving = !isSelf && active && !poppedOut && !cutOff
   const remoteTrack = receiving ? receiver?.track : undefined
   const track = localCamera ?? localScreen ?? remoteTrack
-  useViewReport(ref, member.userId, kind, focused, receiving)
+  useViewReport(ref, member.userId, kind, receiving)
 
   const screenSender = useVoice((s) => s.screenSender)
   const stats = useVideoStats(

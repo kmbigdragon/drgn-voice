@@ -6,6 +6,7 @@ import { roomLink } from '../../stores/route'
 import { Source, type Member } from '@drgn/core/proto/voice_pb'
 import { setFocus, useCurrentRoom, useRoomInvite, useSelfId, useVoice, useWatching } from '../../stores/voice'
 import { CameraButton, ChangeSourceButton, DeafenButton, LeaveButton, MuteButton, ScreenButton, SettingsButton } from '../controls'
+import { RoomAge } from '../rooms/RoomAge'
 import { HiddenMark } from '../rooms/RoomList'
 import { RoomSettings } from '../rooms/RoomSettings'
 import { fitTiles, useTileArea } from './layout'
@@ -57,7 +58,7 @@ export function Stage() {
         {room.ownerId === self && <RoomSettings room={room} />}
         {room.locked && (
           <Tooltip label={T.stage.hasPassword}>
-            <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">{T.stage.private}</span>
+            <span className="rounded-md bg-hover px-1.5 py-0.5 text-[11px] font-medium text-dim">{T.stage.password}</span>
           </Tooltip>
         )}
         {room.keyCheck.length > 0 && (
@@ -95,7 +96,8 @@ export function Stage() {
             </CopyButton>
           </div>
         )}
-        <span className={`${room.code ? 'ml-3' : 'ml-auto'} flex items-center gap-1.5 text-sm text-dim`}>
+        <RoomAge room={room} icon={16} className={`${room.code ? 'ml-3' : 'ml-auto'} text-sm text-dim`} />
+        <span className="ml-1.5 flex items-center gap-1.5 text-sm text-dim">
           <IconUsers size={16} stroke={1.75} />
           {room.members.length}
           {room.maxMembers > 0 && <span className="-ml-1 opacity-60">/{room.maxMembers}</span>}

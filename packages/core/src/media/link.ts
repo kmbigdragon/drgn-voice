@@ -31,6 +31,16 @@ export type LinkOptions = {
 
 type VideoSource = Source.CAMERA | Source.SCREEN
 
+/**
+ * What gives when the network or the computer cannot keep up. A camera gets
+ * smaller. A screen keeps the size its presenter chose: it gets less sharp,
+ * and loses frames where that is not enough.
+ */
+const PREFERENCE: Record<VideoSource, RTCDegradationPreference> = {
+  [Source.CAMERA]: 'maintain-framerate',
+  [Source.SCREEN]: 'maintain-resolution',
+}
+
 const MIC_BITRATE = 64_000
 const SCREEN_AUDIO_BITRATE = 192_000
 const START_BITRATE_KBPS = 4000
@@ -43,6 +53,8 @@ const START_BITRATE_KBPS = 4000
 const BOOST_MAX_KBPS = 20000
 const BOOST_MIN_BPS = 2_500_000
 const BOOST_DELAY_MS = 1500
+/** How often to look whether the screen is still being encoded. */
+const PROGRESS_INTERVAL_MS = 2000
 
 /**
  * Tells the server under which addresses this side of a connection can be
@@ -91,6 +103,9 @@ export class MediaLink {
   /** Set by a new video track: allows one bandwidth estimate reset. */
   private boostPending = false
   private boostTimer: ReturnType<typeof setTimeout> | undefined
+  private progressTimer: ReturnType<typeof setInterval>
+  /** Frames of the screen so far, and how many times in a row none were encoded. */
+  private progress = { captured: 0, encoded: 0, stuck: 0 }
 
   constructor({ iceServers = [], crypto }: LinkOptions = {}) {
     this.pub = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers })
@@ -124,6 +139,7 @@ export class MediaLink {
     }
     this.pub.onconnectionstatechange = () => this.updateState()
     this.sub.onconnectionstatechange = () => this.updateState()
+    this.progressTimer = setInterval(() => void this.checkProgress().catch(() => {}), PROGRESS_INTERVAL_MS)
   }
 
   get connected() {
@@ -246,11 +262,7 @@ export class MediaLink {
         }
         if (codec) encoding.codec = codec
       }
-      // Under pressure the encoder lowers resolution and keeps every frame,
-      // unless the source asked to keep text sharp. The browser default for
-      // screen content gives up frames first, which is the stutter people see.
-      const hint = sender.track?.contentHint
-      params.degradationPreference = hint === 'detail' || hint === 'text' ? 'maintain-resolution' : 'maintain-framerate'
+      params.degradationPreference = PREFERENCE[source]
       try {
         await sender.setParameters(params)
       } catch {
@@ -265,6 +277,35 @@ export class MediaLink {
       clearTimeout(this.boostTimer)
       this.boostTimer = setTimeout(() => void this.boost().catch(() => {}), BOOST_DELAY_MS)
     }
+  }
+
+  /**
+   * With too much to do, some graphics cards stop encoding for good and never
+   * report it, which viewers see as a frozen picture. Starts the encoder of
+   * the screen again then, with half the frames.
+   */
+  private async checkProgress() {
+    const { sender } = this.lines[Source.SCREEN]
+    const plan = this.plans.get(Source.SCREEN)
+    if (!plan || !this.connected) return
+    let captured = 0
+    let encoded = 0
+    // Without a bitrate the browser has paused it, for want of a network or of viewers.
+    let expected = false
+    for (const s of (await sender.getStats()).values()) {
+      if (s.type === 'media-source') captured = s.frames ?? 0
+      if (s.type !== 'outbound-rtp') continue
+      encoded += s.framesEncoded ?? 0
+      if (s.active && s.targetBitrate) expected = true
+    }
+    const before = this.progress
+    const stuck = expected && encoded === before.encoded && captured > before.captured + 10 ? before.stuck + 1 : 0
+    this.progress = { captured, encoded, stuck }
+    if (stuck < 2 || this.plans.get(Source.SCREEN) !== plan) return
+    console.warn('the encoder of the screen stopped, starting it again')
+    this.progress.stuck = 0
+    for (const layer of plan.layers) layer.maxFramerate = Math.max(15, Math.round(layer.maxFramerate / 2))
+    await this.applyEncodings(Source.SCREEN)
   }
 
   /** Applies a subscriber offer from the server and answers it. */
@@ -317,6 +358,7 @@ export class MediaLink {
   close() {
     this.closed = true
     clearTimeout(this.boostTimer)
+    clearInterval(this.progressTimer)
     this.pub.close()
     this.sub.close()
   }

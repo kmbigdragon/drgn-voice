@@ -1,26 +1,23 @@
 import { useEffect, useRef } from 'react'
+import { TrackPlayer } from '../../media/player'
 import { useSettings } from '../../stores/settings'
 import { useCurrentRoom, useVoice } from '../../stores/voice'
 
 function RemoteAudio({ track, userId, kind }: { track: MediaStreamTrack; userId: string; kind: 'voice' | 'stream' }) {
   const ref = useRef<HTMLAudioElement>(null)
+  const player = useRef<TrackPlayer>(null)
   const volume = useSettings((s) => (kind === 'voice' ? s.volumes : s.streamVolumes)[userId] ?? 1)
   const output = useSettings((s) => s.outputDevice)
   const deafened = useVoice((s) => s.deafened)
 
   useEffect(() => {
-    const audio = ref.current
-    if (!audio) return
-    audio.srcObject = new MediaStream([track])
-    void audio.play().catch(() => {})
-    return () => {
-      audio.srcObject = null
-    }
+    if (!ref.current) return
+    const own = (player.current = new TrackPlayer(ref.current, track))
+    return () => own.close()
   }, [track])
 
-  useEffect(() => {
-    if (ref.current) ref.current.volume = Math.min(1, Math.max(0, volume))
-  }, [volume])
+  // Also for a new player, which starts at 100%.
+  useEffect(() => player.current?.setVolume(volume), [track, volume])
 
   useEffect(() => {
     const audio = ref.current

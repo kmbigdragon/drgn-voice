@@ -13,7 +13,9 @@ import { useKeepAwake } from 'expo-keep-awake'
 import { useEffect, useState } from 'react'
 import { BackHandler, FlatList, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { MediaStream, RTCView, type MediaStreamTrack } from 'react-native-webrtc'
-import type { Member } from '@drgn/core/proto/voice_pb'
+import { countUp } from '@drgn/core/clock'
+import type { Member, Room } from '@drgn/core/proto/voice_pb'
+import { useSession } from '@drgn/core/session'
 import { useColors } from '../colors'
 import { roomLink, useInvite } from '../invite'
 import { T } from '../strings'
@@ -113,9 +115,19 @@ function Stage({ userId }: { userId: string }) {
   return <View style={{ flex: 2, backgroundColor: '#000000' }}>{screen && <Video key={screen.id} track={screen} fit="contain" />}</View>
 }
 
+/** How long a room has been open, counting up. */
+function useAge(room: Room | undefined): string {
+  const ahead = useSession((s) => s.serverAheadMs)
+  const [age, setAge] = useState('')
+  const since = Number(room?.createdAtMs ?? 0) - ahead
+  useEffect(() => countUp(since, setAge), [since])
+  return age
+}
+
 export function RoomScreen() {
   const c = useColors()
   const room = useCurrentRoom()
+  const age = useAge(room)
   const { width, height } = useWindowDimensions()
   const { phase, muted, deafened, camera, loudspeaker, watching } = useVoice()
   if (!room) return null
@@ -142,7 +154,7 @@ export function RoomScreen() {
           </Label>
           <Label dim size={13}>
             {phase === 'connected'
-              ? T.people(room.members.length, room.maxMembers)
+              ? `${T.people(room.members.length, room.maxMembers)} · ${age}`
               : phase === 'reconnecting'
                 ? T.reconnecting
                 : T.connecting}

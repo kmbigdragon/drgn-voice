@@ -89,3 +89,51 @@ test('someone away is asked first, and finds the way back afterwards', async ({ 
   await alice.connected()
   await expect(alice.page.getByText('You were away')).toHaveCount(0)
 })
+
+test('a room shows how long it has been open, whatever the clock of the computer says', async ({ user }) => {
+  const [alice, bob] = [await user('Alice'), await user('Bob')]
+  // Three hours fast.
+  await bob.page.addInitScript(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 3 * 3_600_000
+  })
+  await bob.page.reload()
+  const room = roomName('Clock')
+  await alice.createRoom(room)
+  const card = bob.page.getByRole('main').getByRole('button', { name: room })
+  await expect(card.getByRole('timer')).toHaveText(/^0:\d\d$/)
+  await bob.pickRoom(room)
+  await bob.connected()
+  for (const { page } of [alice, bob]) await expect(page.getByRole('timer')).toHaveText(/^0:(0[5-9]|[1-5]\d)$/)
+})
+
+test('a page that stayed open brings in the new version of the app', async ({ user }) => {
+  const [alice, bob] = [await user('Alice'), await user('Bob')]
+  const update = async (page: typeof alice.page) => {
+    const wire = await tapWire(page)
+    await expect(page.getByRole('heading', { name: 'Voice rooms' })).toBeVisible()
+    await page.evaluate(() => Object.assign(window, { old: true }))
+    // What the page asks for while it runs, but not the page itself.
+    await page.route('**/app', (route) =>
+      route.request().isNavigationRequest() ? route.continue() : route.fulfill({ contentType: 'text/html', body: '<script type="module" src="/assets/index-new.js"></script>' }),
+    )
+    return wire
+  }
+  const isOld = (page: typeof alice.page) => page.evaluate(() => 'old' in window)
+  const wires = [await update(alice.page), await update(bob.page)]
+  const room = roomName('Update')
+  await alice.createRoom(room)
+  // The room would close without anyone in it.
+  const carol = await user('Carol')
+  await carol.pickRoom(room)
+  await carol.connected()
+  for (const wire of wires) wire.drop()
+
+  // Nothing is lost by it in the lobby, so it just happens. In a room it is up to the user.
+  await expect.poll(() => isOld(bob.page).catch(() => true), { timeout: 20_000 }).toBe(false)
+  await expect(alice.page.getByText('drgn voice was just updated')).toBeVisible()
+  await alice.connected()
+  expect(await isOld(alice.page)).toBe(true)
+  await alice.page.getByRole('button', { name: 'Reload' }).click()
+  await expect.poll(() => isOld(alice.page).catch(() => true)).toBe(false)
+})

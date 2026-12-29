@@ -9,7 +9,7 @@ export type TileKind = Source.CAMERA | Source.SCREEN
 
 export const tileKey = (userId: string, kind: TileKind) => `${userId}:${kind}`
 
-type Entry = { element: HTMLElement; userId: string; source: Source; pixels: number; inView: boolean; focused: boolean }
+type Entry = { element: HTMLElement; userId: string; source: Source; pixels: number; inView: boolean }
 
 const entries = new Map<object, Entry>()
 let flushTimer = 0
@@ -27,8 +27,8 @@ function scheduleFlush() {
     const views = new Map<string, { userId: string; source: Source; quality: number }>()
     for (const entry of entries.values()) {
       if (!isVisible(entry)) continue
-      const { userId, source, pixels, focused } = entry
-      const quality = qualityForHeight(source, pixels, focused)
+      const { userId, source, pixels } = entry
+      const quality = qualityForHeight(source, pixels)
       const key = `${userId}:${source}`
       if (quality > (views.get(key)?.quality ?? -1)) views.set(key, { userId, source, quality })
     }
@@ -37,7 +37,7 @@ function scheduleFlush() {
 }
 
 /** Reports a video for as long as it is enabled. Works in pop-out windows too. */
-export function useViewReport(ref: RefObject<HTMLElement | null>, userId: string, source: Source, focused: boolean, enabled: boolean) {
+export function useViewReport(ref: RefObject<HTMLElement | null>, userId: string, source: Source, enabled: boolean) {
   const key = useRef({})
   useEffect(() => {
     const element = ref.current
@@ -45,7 +45,7 @@ export function useViewReport(ref: RefObject<HTMLElement | null>, userId: string
     const page = element.ownerDocument
     const view = page.defaultView ?? window
     const id = key.current
-    const entry: Entry = { element, userId, source, pixels: 0, inView: page !== document, focused }
+    const entry: Entry = { element, userId, source, pixels: 0, inView: page !== document }
     entries.set(id, entry)
     const resize = new ResizeObserver(([e]) => {
       entry.pixels = e.contentRect.height * view.devicePixelRatio
@@ -73,5 +73,5 @@ export function useViewReport(ref: RefObject<HTMLElement | null>, userId: string
       entries.delete(id)
       scheduleFlush()
     }
-  }, [ref, userId, source, focused, enabled])
+  }, [ref, userId, source, enabled])
 }

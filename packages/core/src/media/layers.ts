@@ -3,28 +3,29 @@
 
 import type { VideoCodec } from './codecs'
 
-export type ScreenResolution = 1080 | 1440
-export type FrameRate = 30 | 60
+export type Resolution = 720 | 1080 | 1440
 export type ScreenContent = 'motion' | 'detail'
 
 export type ScreenOptions = {
-  resolution: ScreenResolution
-  fps: FrameRate
+  resolution: Resolution
+  fps: 30 | 60 | 120
   content: ScreenContent
   audio: boolean
 }
 
 export type CameraOptions = {
   deviceId: string
-  resolution: 720 | 1080 | 1440
-  fps: FrameRate
+  resolution: Resolution
+  fps: 30 | 60
 }
 
-/** Bits per pixel per frame: enough for clean motion with H.264. */
-const BPP = { camera: 0.07, screen: 0.1 }
+/** Bits per pixel per frame: enough for clean motion with H.264, or in `weak` for just about following it. */
+const BPP = { camera: 0.07, screen: 0.1, weak: 0.04 }
 const AV1_SAVING = 0.7
+/** Frame rate of a screen for viewers whose connection is too weak for all of it. */
+const WEAK_FPS = 30
 
-function bitrateFor(kind: 'camera' | 'screen', width: number, height: number, fps: number, codec: VideoCodec) {
+function bitrateFor(kind: keyof typeof BPP, width: number, height: number, fps: number, codec: VideoCodec) {
   // Doubling the frame rate needs far less than double the bits.
   const fpsFactor = fps > 30 ? 30 * Math.pow(fps / 30, 0.6) : fps
   const bitrate = width * height * fpsFactor * BPP[kind] * (codec === 'av1' ? AV1_SAVING : 1)
@@ -53,19 +54,13 @@ export function trackSize(track: MediaStreamTrack, fallback: Size): Size {
 export type LayerPlan = { rid: string; scaleResolutionDownBy: number; maxBitrate: number; maxFramerate: number }
 
 /**
- * Full quality plus a 720p fallback for small tiles and weak connections. The
- * fallback keeps the full frame rate: a share that drops to 30 fps whenever
- * someone looks at it in a grid reads as stutter. It saves bits on detail.
+ * Full quality, plus a fallback for viewers who lose too much of it. Both have
+ * the size the presenter chose. The fallback saves on frames and detail.
  */
 export function screenLayers({ width, height, fps }: Size, codec: VideoCodec): LayerPlan[] {
-  const lowScale = Math.max(1, height / 720)
+  const weakFps = Math.min(fps, WEAK_FPS)
   return [
-    {
-      rid: 'q',
-      scaleResolutionDownBy: lowScale,
-      maxBitrate: bitrateFor('camera', width / lowScale, height / lowScale, fps, codec),
-      maxFramerate: fps,
-    },
+    { rid: 'q', scaleResolutionDownBy: 1, maxBitrate: bitrateFor('weak', width, height, weakFps, codec), maxFramerate: weakFps },
     { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: bitrateFor('screen', width, height, fps, codec), maxFramerate: fps },
   ]
 }

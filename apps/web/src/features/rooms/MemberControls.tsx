@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { ModerateAction, type Member } from '@drgn/core/proto/voice_pb'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useT } from '../../i18n'
+import { MAX_VOLUME } from '../../media/player'
 import { useSettings } from '../../stores/settings'
 import { moderate, useCurrentRoom, useSelfId } from '../../stores/voice'
 
@@ -22,7 +23,8 @@ function VolumeSlider({ label, volume, onChange }: { label: string; volume: numb
         onChange={(v) => onChange(v / 100)}
         label={null}
         min={0}
-        max={100}
+        max={MAX_VOLUME * 100}
+        marks={[{ value: 100 }]}
         size="sm"
         thumbLabel={label}
       />

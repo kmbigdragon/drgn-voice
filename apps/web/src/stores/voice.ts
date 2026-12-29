@@ -850,8 +850,11 @@ useSettings.subscribe((now, before) => {
   if (now.inputMode !== before.inputMode || now.voiceThreshold !== before.voiceThreshold) applyGate()
 })
 
-export const qualityForHeight = (source: Source, pixels: number, focused: boolean): Quality => {
-  if (source === Source.SCREEN) return focused || pixels > 500 ? Quality.HIGH : Quality.LOW
+/** What to ask for, by the height of the tile. */
+export const qualityForHeight = (source: Source, pixels: number): Quality => {
+  // Always whole, so that the presenter encodes it only once however many
+  // people watch. The server lowers it for those who cannot receive all of it.
+  if (source === Source.SCREEN) return Quality.HIGH
   if (pixels > 560) return Quality.HIGH
   if (pixels > 260) return Quality.MEDIUM
   return Quality.LOW

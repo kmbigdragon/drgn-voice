@@ -9,6 +9,8 @@ type SessionStore = {
   status: GatewayStatus
   /** All rooms this user may see, oldest first. Hidden ones are among them once their code was looked up. */
   rooms: Room[]
+  /** How far the server's clock is ahead of this one, in milliseconds. */
+  serverAheadMs: number
   signedIn: (account: auth.Account) => void
   signOut: () => Promise<void>
   /** The login ended elsewhere, e.g. with the account. */
@@ -20,6 +22,7 @@ export const useSession = create<SessionStore>()((set, get) => ({
   account: null,
   status: 'offline',
   rooms: [],
+  serverAheadMs: 0,
   signedIn: (account) => {
     set({ account, phase: 'ready' })
     gateway.start()
@@ -41,9 +44,11 @@ gateway.onStatus((status) => {
   if (status === 'signed-out') useSession.setState({ phase: 'signed-out', account: null, rooms: [] })
 })
 
-gateway.on('snapshot', ({ self, rooms }) => {
+gateway.on('snapshot', ({ self, rooms, nowMs }) => {
   useSession.setState((s) => ({
     rooms: sortRooms([...rooms]),
+    // Servers before 1.1.2 do not tell.
+    serverAheadMs: nowMs ? Number(nowMs) - Date.now() : 0,
     account: self ? { email: '', twoStep: false, ...s.account, id: self.id, username: self.username, avatarUrl: self.avatarUrl } : s.account,
   }))
 })

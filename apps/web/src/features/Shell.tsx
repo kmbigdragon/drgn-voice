@@ -19,6 +19,7 @@ import { SettingsModal } from './settings/SettingsModal'
 import { Sidebar } from './Sidebar'
 import { useActivity } from './useActivity'
 import { useDesktopEvents } from './useDesktopEvents'
+import { useNewVersion } from './useNewVersion'
 import { useShortcuts } from './useShortcuts'
 
 export function Shell() {
@@ -29,6 +30,7 @@ export function Shell() {
   const T = useT()
   useShortcuts()
   useDesktopEvents()
+  useNewVersion()
   useActivity()
   useRoomUrl()
 

@@ -34,7 +34,7 @@ export type Settings = {
   background: Background
   /** Sounds for people joining and leaving, muting and so on. */
   sounds: boolean
-  /** Per-user playback volume, 0 to 1. */
+  /** Per-user playback volume: 1 as it comes, up to MAX_VOLUME. */
   volumes: Record<string, number>
   /** Same, for the sound of what they share. */
   streamVolumes: Record<string, number>

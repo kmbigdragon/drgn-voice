@@ -10,6 +10,7 @@ import { describeError } from '../../i18n/errors'
 import { readInvite } from '../../stores/route'
 import { openUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
+import { RoomAge } from '../rooms/RoomAge'
 import { HiddenMark, LiveBadge } from '../rooms/RoomList'
 import { isFull, requestJoin } from '../rooms/actions'
 
@@ -89,6 +90,7 @@ function RoomCard({ room, disabled }: { room: Room; disabled: boolean }) {
             <span className="truncate font-semibold">{room.name}</span>
             {room.hidden && <HiddenMark />}
             {live && <LiveBadge />}
+            <RoomAge room={room} className="ml-auto text-xs text-dim" />
           </div>
           <div className="text-xs text-dim">
             {room.code && <span className="font-mono">{room.code} · </span>}

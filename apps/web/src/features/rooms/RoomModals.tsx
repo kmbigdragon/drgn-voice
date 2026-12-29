@@ -69,6 +69,11 @@ export function CreateRoomModal() {
             required
             {...form.getInputProps('name')}
           />
+          <Switch
+            label={T.rooms.hidden}
+            description={T.rooms.hiddenHint}
+            {...form.getInputProps('hidden', { type: 'checkbox' })}
+          />
           <PasswordInput
             label={T.createRoom.password}
             description={T.createRoom.passwordHint}
@@ -82,11 +87,6 @@ export function CreateRoomModal() {
             allowNegative={false}
             max={1000}
             {...form.getInputProps('maxMembers')}
-          />
-          <Switch
-            label={T.rooms.hidden}
-            description={T.rooms.hiddenHint}
-            {...form.getInputProps('hidden', { type: 'checkbox' })}
           />
           <Switch
             label={T.rooms.removeInactive}
